@@ -49,12 +49,12 @@ Dependencies point inward only. `packages/core` never imports Hono, Supabase, th
 
 ### Workspaces
 
-| Workspace       | Role                                                                    | Status                                        |
-| --------------- | ----------------------------------------------------------------------- | --------------------------------------------- |
-| `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Health endpoint, Claude and Postgres adapters |
-| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page                                  |
-| `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Agent and tools                               |
-| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS                                |
+| Workspace       | Role                                                                    | Status                                      |
+| --------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
+| `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Demo endpoint, Claude and Postgres adapters |
+| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page, `/demo` chat                  |
+| `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Agent and tools                             |
+| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS                              |
 
 Layout:
 
@@ -66,9 +66,12 @@ packages/core/src/
   agent/                       system prompt, tools and the tool-use loop
 packages/core/test/            sample conversations against fakes of every port
 apps/api/src/
+  http/                        inbound adapters: the demo route and its rate limiter
   adapters/                    outbound adapters: anthropic, postgres
-  container.ts                 composition root: wires adapters into the use case
-  main.ts                      HTTP server
+  container.ts                 wires the outbound adapters into the use case
+  app.ts                       Hono app: routes and CORS
+  main.ts                      composition root: config, limits and the HTTP server
+apps/web/src/app/demo/         the simulator chat
 apps/api/eval/                 prompt eval against the real model
 ```
 
@@ -83,6 +86,24 @@ What happens when a customer writes on WhatsApp:
 5. The reply goes out through the message sender port; the outbound message is stored with its category, estimated cost and token usage.
 
 The simulator follows the same path from step 3 on, through its own inbound route.
+
+## The simulator
+
+`/demo` in the web app is a chat in the style of a messaging app that talks to the real agent and the demo clinic through `POST /demo/messages` on the API.
+
+- **Sessions as contacts.** The browser keeps a random session id (and the chat) in `localStorage`. The API maps it to the contact `demo:<sessionId>` of the demo tenant, so no personal data is involved. "Nueva conversación" simply starts a new id.
+- **Handoffs.** The use case returns `{ reply, handedOff }`. Once a conversation is handed off, the chat says nobody will answer in the demo and offers a new conversation.
+- **Protection against abuse and cost** (SPEC §9):
+
+  | Limit        | Value                                    | Where                                            |
+  | ------------ | ---------------------------------------- | ------------------------------------------------ |
+  | Message size | 1–500 characters, 2 KB body              | Validation in the route                          |
+  | Per IP       | 10 messages a minute, 60 a day           | In-memory sliding window                         |
+  | Whole demo   | `DEMO_DAILY_MESSAGE_LIMIT` (1,000) a day | Count of today's customer messages in `messages` |
+  | Origins      | `WEB_ORIGIN` only                        | CORS                                             |
+
+- **Failures** of the model or the database are logged; the visitor gets a short Spanish notice, never details.
+- Demo data is not cleaned up yet: deleting demo appointments every 24 hours arrives with the jobs in Phase 6.
 
 ## The agent
 
@@ -213,3 +234,7 @@ Free slots come from `private.available_slots`: weekly rules, exceptions and boo
 ### 12. Manual tool loop behind a `LanguageModel` port
 
 The SDK's tool runner would tie the core to the Anthropic SDK. A short loop behind a small port keeps the core provider-free, lets tests script the model turn by turn, and gives full control over the call cap, error results and fallbacks. Whether the prompt actually makes Claude behave is checked separately by `pnpm eval`, against the real model.
+
+### 13. Demo protection without new infrastructure
+
+The public demo needs a per-IP rate limit and a global daily cap, but not Redis. The per-IP limiter is an in-memory sliding window, which is enough for one API instance; it moves to Postgres if the API ever runs on several. The daily cap counts today's customer messages in the `messages` table, so a restart cannot reset the protection on the bill. The client IP comes from the socket for now; behind the production proxy it will come from the proxy's header, configured with the deploy in Phase 7.

@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch src/main.ts",
     "start": "node src/main.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "eval": "node --env-file-if-exists=.env eval/prompt-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

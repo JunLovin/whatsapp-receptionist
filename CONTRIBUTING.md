@@ -81,12 +81,20 @@ docs: document tenant onboarding
 - Every change to logic comes with tests. Fix a bug by first writing the test that reproduces it.
 - Unit tests make no network calls: the language model and external APIs are replaced by fakes through their ports.
 
+## Database changes
+
+- Create every schema change as a new migration with `pnpm exec supabase migration new <name>`. Never edit a migration that has been merged.
+- Every new table gets `tenant_id`, Row Level Security and policies in the same migration. A test fails if a table in `public` has RLS disabled.
+- Cover new constraints and policies with pgTAP tests in `supabase/tests`, and check that each test fails without the rule it protects.
+- `pnpm db:reset` rebuilds the local database from the migrations and the seed.
+
 ## Before pushing
 
 ```bash
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm test:db
 pnpm build
 ```
 

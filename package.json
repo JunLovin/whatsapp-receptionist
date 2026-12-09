@@ -13,6 +13,7 @@
     "format": "biome check --write",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
+    "test:db": "supabase test db",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset"

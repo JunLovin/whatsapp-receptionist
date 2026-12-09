@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useActionState, useState } from 'react';
-import { buttonClass, Card, Field, FormMessage, inputClass } from '../_components/ui';
+import { useState } from 'react';
+import { ActionForm } from '../_components/action-form';
+import { buttonClass, Card, Field, inputClass } from '../_components/ui';
 import type { AppointmentState } from './actions';
 
 interface Option {
@@ -27,13 +28,21 @@ export function AppointmentForm({
   contacts,
   initial,
 }: AppointmentFormProps) {
-  const [state, formAction, pending] = useActionState(action, {});
   const [contact, setContact] = useState(contacts?.[0]?.id ?? 'new');
 
   return (
     <Card className="mb-6">
       <h2 className="mb-4 text-lg font-semibold">{title}</h2>
-      <form action={formAction} className="grid gap-4 sm:grid-cols-2">
+      <ActionForm
+        action={action}
+        submitLabel="Guardar cita"
+        className="grid gap-4 sm:grid-cols-2"
+        secondary={
+          <Link href={cancelHref} className={buttonClass.secondary}>
+            Cancelar
+          </Link>
+        }
+      >
         {contacts ? (
           <Field label="Cliente" htmlFor="contactId">
             <select
@@ -118,16 +127,7 @@ export function AppointmentForm({
             className={inputClass}
           />
         </Field>
-        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-          <button type="submit" disabled={pending} className={buttonClass.primary}>
-            {pending ? 'Guardando…' : 'Guardar cita'}
-          </button>
-          <Link href={cancelHref} className={buttonClass.secondary}>
-            Cancelar
-          </Link>
-          <FormMessage error={state.error} />
-        </div>
-      </form>
+      </ActionForm>
     </Card>
   );
 }

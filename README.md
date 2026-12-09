@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** early development. Phases 0 to 4 of 7 are done: tooling, the multi-tenant data layer, the agent, the web demo and the WhatsApp channel. See the [roadmap](ROADMAP.md).
+> **Status:** early development. Phases 0 to 5 of 7 are done: tooling, the multi-tenant data layer, the agent, the web demo, the WhatsApp channel and the admin panel. See the [roadmap](ROADMAP.md).
 
 ## What it does
 
@@ -77,6 +77,18 @@ The agent calls the Claude API. To run it against the real model, set `ANTHROPIC
 
 The demo is rate limited per IP (10 messages a minute, 60 a day) and capped at `DEMO_DAILY_MESSAGE_LIMIT` customer messages a day overall.
 
+### Open the panel
+
+The panel at http://localhost:3000/panel is where the business sees conversations and takes them over, manages appointments, and edits what the bot knows. Accounts are invite-only.
+
+1. Copy the local keys from `pnpm exec supabase status`:
+   - the publishable key into `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `apps/web/.env.local`;
+   - the secret key into `SUPABASE_SECRET_KEY` in `apps/api/.env`.
+2. Give yourself access to the demo clinic: `pnpm panel:invite you@example.com owner` (or `staff`, who can do everything except change the settings).
+3. Open http://localhost:3000/login and ask for a sign-in link. Locally the email lands in Mailpit at http://127.0.0.1:54324.
+
+Replies written in the panel go out on WhatsApp when it is connected (below) and the customer wrote in the last 24 hours. Replies to demo visitors are only stored.
+
 ### Connect WhatsApp
 
 The API answers on WhatsApp through Meta's official Cloud API. Meta's test number is free and is enough to try it.
@@ -95,20 +107,22 @@ Without the three `WHATSAPP_*` variables the WhatsApp routes stay off and the re
 
 ## Scripts
 
-| Command                   | Description                                             |
-| ------------------------- | ------------------------------------------------------- |
-| `pnpm dev`                | Run the API and the web app in watch mode               |
-| `pnpm build`              | Build every workspace                                   |
-| `pnpm lint`               | Lint and check formatting with Biome                    |
-| `pnpm format`             | Fix formatting and import order                         |
-| `pnpm typecheck`          | Type-check every workspace                              |
-| `pnpm test`               | Run the unit tests with Vitest                          |
-| `pnpm test:db`            | Run the pgTAP and adapter tests against the local stack |
-| `pnpm eval`               | Run sample conversations against the real Claude model  |
-| `pnpm whatsapp:link <id>` | Link a WhatsApp phone number ID to the demo clinic      |
-| `pnpm db:start`           | Start the local Supabase stack (Docker)                 |
-| `pnpm db:stop`            | Stop the local Supabase stack                           |
-| `pnpm db:reset`           | Recreate the local database from migrations and seed    |
+| Command                                    | Description                                             |
+| ------------------------------------------ | ------------------------------------------------------- |
+| `pnpm dev`                                 | Run the API and the web app in watch mode               |
+| `pnpm build`                               | Build every workspace                                   |
+| `pnpm lint`                                | Lint and check formatting with Biome                    |
+| `pnpm format`                              | Fix formatting and import order                         |
+| `pnpm typecheck`                           | Type-check every workspace                              |
+| `pnpm test`                                | Run the unit tests with Vitest                          |
+| `pnpm test:db`                             | Run the pgTAP and adapter tests against the local stack |
+| `pnpm eval`                                | Run sample conversations against the real Claude model  |
+| `pnpm whatsapp:link <id>`                  | Link a WhatsApp phone number ID to the demo clinic      |
+| `pnpm panel:invite <email> [owner\|staff]` | Give someone access to the demo clinic's panel          |
+| `pnpm db:start`                            | Start the local Supabase stack (Docker)                 |
+| `pnpm db:stop`                             | Stop the local Supabase stack                           |
+| `pnpm db:reset`                            | Recreate the local database from migrations and seed    |
+| `pnpm db:types`                            | Regenerate the database types used by the web app       |
 
 ## Project structure
 

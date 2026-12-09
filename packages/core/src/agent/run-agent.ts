@@ -1,7 +1,7 @@
 import type { StoredMessage, Tenant, TokenUsage } from '../domain.ts';
 import type { LanguageModel, ModelMessage } from '../ports.ts';
 import { buildContext, buildSystemPrompt } from './system-prompt.ts';
-import { runTool, type ToolContext, toolDefinitions } from './tools.ts';
+import { handOff, runTool, type ToolContext, toolDefinitions } from './tools.ts';
 
 const MAX_MODEL_CALLS = 6;
 
@@ -55,7 +55,7 @@ export async function runAgent({ model, tenant, history, now, tools }: AgentInpu
     break;
   }
 
-  await tools.conversations.handOff(tools.conversation, 'The assistant could not answer.');
+  await handOff(tools, 'The assistant could not answer.');
   return { text: FALLBACK_REPLY, usage } satisfies AgentReply;
 }
 

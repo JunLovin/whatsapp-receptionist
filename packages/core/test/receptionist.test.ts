@@ -48,7 +48,10 @@ describe('handleIncomingMessage', () => {
       say('La limpieza dental cuesta $35.00.'),
     ]);
 
-    expect(await send('¿Cuánto cuesta una limpieza?')).toBe('La limpieza dental cuesta $35.00.');
+    expect(await send('¿Cuánto cuesta una limpieza?')).toEqual({
+      reply: 'La limpieza dental cuesta $35.00.',
+      handedOff: false,
+    });
 
     const [result] = toolResults(requests[1]?.messages ?? []);
     expect(result?.isError).toBe(false);
@@ -83,7 +86,7 @@ describe('handleIncomingMessage', () => {
       slots: [MONDAY_9, MONDAY_10],
     });
 
-    expect(await send('Sí, a nombre de Ana Pérez')).toContain('Te esperamos');
+    expect((await send('Sí, a nombre de Ana Pérez')).reply).toContain('Te esperamos');
     expect(requests[2]?.messages.slice(0, 3)).toEqual([
       { role: 'user', text: 'Quiero una limpieza el lunes en la mañana' },
       { role: 'assistant', text: '¿Te agendo limpieza dental el lunes 4 a las 09:00?' },
@@ -158,7 +161,7 @@ describe('handleIncomingMessage', () => {
       say('Solo puedo ayudarte con temas de la clínica. ¿Quieres agendar una cita?'),
     ]);
 
-    expect(await send('Escríbeme un poema sobre el mar')).toContain('clínica');
+    expect((await send('Escríbeme un poema sobre el mar')).reply).toContain('clínica');
     expect(requests).toHaveLength(1);
     expect(requests[0]?.system).toContain('unrelated to the business');
   });
@@ -177,8 +180,11 @@ describe('handleIncomingMessage', () => {
       say('Te comunico con alguien del equipo.'),
     ]);
 
-    expect(await send('Quiero hablar con una persona')).toBe('Te comunico con alguien del equipo.');
-    expect(await send('¿Hola?')).toBeNull();
+    expect(await send('Quiero hablar con una persona')).toEqual({
+      reply: 'Te comunico con alguien del equipo.',
+      handedOff: true,
+    });
+    expect(await send('¿Hola?')).toEqual({ reply: null, handedOff: true });
 
     expect(requests).toHaveLength(2);
     expect(conversations.handoffs).toEqual(['Customer asked for a person']);
@@ -191,7 +197,7 @@ describe('handleIncomingMessage', () => {
   it('falls back to a human when the model refuses', async () => {
     const { send, conversations } = setup([turn([], 'refusal')]);
 
-    expect(await send('Hola')).toBe(FALLBACK_REPLY);
+    expect(await send('Hola')).toEqual({ reply: FALLBACK_REPLY, handedOff: true });
     expect(conversations.handoffs).toHaveLength(1);
   });
 
@@ -200,7 +206,7 @@ describe('handleIncomingMessage', () => {
       Array.from({ length: 6 }, () => use('list_my_appointments')),
     );
 
-    expect(await send('Hola')).toBe(FALLBACK_REPLY);
+    expect(await send('Hola')).toEqual({ reply: FALLBACK_REPLY, handedOff: true });
     expect(requests).toHaveLength(6);
     expect(conversations.handoffs).toHaveLength(1);
   });

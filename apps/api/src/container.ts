@@ -4,6 +4,7 @@ import { postgresAppointments } from './adapters/postgres/appointments.ts';
 import { postgresBusiness } from './adapters/postgres/business.ts';
 import { postgresConversations } from './adapters/postgres/conversations.ts';
 import { connect } from './adapters/postgres/database.ts';
+import { postgresUsage } from './adapters/postgres/usage.ts';
 
 export interface ReceptionistOptions {
   databaseUrl: string;
@@ -19,5 +20,5 @@ export function createReceptionist({ databaseUrl, model }: ReceptionistOptions) 
     conversations: postgresConversations(sql),
     now: () => new Date(),
   });
-  return { handleIncomingMessage, sql, close: () => sql.end() };
+  return { handleIncomingMessage, usage: postgresUsage(sql), sql, close: () => sql.end() };
 }

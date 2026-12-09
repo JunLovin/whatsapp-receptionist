@@ -55,7 +55,7 @@ export async function runAgent({ model, tenant, history, now, tools }: AgentInpu
     break;
   }
 
-  await handOff(tools, 'The assistant could not answer.');
+  await handOff(tools, 'El asistente no supo responder.');
   return { text: FALLBACK_REPLY, usage } satisfies AgentReply;
 }
 

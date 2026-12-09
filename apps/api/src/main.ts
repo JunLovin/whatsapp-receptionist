@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import { supabaseAuth } from './adapters/supabase-auth.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createContainer } from './container.ts';
@@ -37,6 +38,27 @@ function whatsapp(settings: NonNullable<typeof config.whatsapp>) {
   };
 }
 
+function panel(settings: NonNullable<typeof config.supabase>) {
+  const whatsappClient = config.whatsapp && cloudApiClient(config.whatsapp);
+  return {
+    userId: supabaseAuth(settings).userId,
+    tenantOfConversation: container.business.tenantOfConversation,
+    replyAsHuman: container.receptionist.replyAsHuman,
+    sendWhatsApp:
+      whatsappClient &&
+      (async (tenantId: string, phone: string, text: string) => {
+        const phoneNumberId = await container.business.phoneNumberIdOf(tenantId);
+        if (!phoneNumberId) return false;
+        await whatsappClient.sendText(phoneNumberId, phone, text);
+        return true;
+      }),
+    log,
+  };
+}
+
+if (!config.supabase) {
+  console.warn('Panel replies are off: set SUPABASE_URL and SUPABASE_SECRET_KEY in apps/api/.env.');
+}
 if (!config.whatsapp) {
   console.warn('WhatsApp is off: set the WHATSAPP_* variables in apps/api/.env to turn it on.');
 }
@@ -55,6 +77,7 @@ const app = createApp({
     clientIp: (c) => getConnInfo(c).remote.address ?? 'unknown',
   },
   whatsapp: config.whatsapp && whatsapp(config.whatsapp),
+  panel: config.supabase && panel(config.supabase),
 });
 
 serve({ fetch: app.fetch, port: config.port }, (info) => {

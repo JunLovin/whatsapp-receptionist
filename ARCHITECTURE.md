@@ -54,7 +54,7 @@ Dependencies point inward only. `packages/core` never imports Hono, Supabase, th
 | `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Health endpoint |
 | `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page    |
 | `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Phase 2         |
-| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed                  | Phase 1         |
+| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS  |
 
 Planned layout once the core exists **(planned)**:
 
@@ -82,12 +82,50 @@ What happens when a customer writes on WhatsApp:
 
 The simulator follows the same path from step 3 on, through its own inbound route.
 
+## Data model
+
+```mermaid
+erDiagram
+  tenants ||--o{ tenant_users : "has members"
+  tenants ||--o{ knowledge_items : "knows"
+  tenants ||--o{ services : "offers"
+  tenants ||--o{ availability_rules : "opens"
+  tenants ||--o{ availability_exceptions : "closes"
+  tenants ||--o{ contacts : "serves"
+  contacts ||--o{ conversations : "opens"
+  conversations ||--o{ messages : "contains"
+  conversations ||--o{ handoffs : "escalates"
+  contacts ||--o{ appointments : "books"
+  services ||--o{ appointments : "is booked as"
+```
+
+The schema lives in [`supabase/migrations`](supabase/migrations) and the demo clinic in [`supabase/seed.sql`](supabase/seed.sql).
+
+- **Time:** availability rules are local `time` values read in the tenant's time zone (`weekday` 0 is Sunday, as in JavaScript and Postgres). Appointments are `timestamptz`.
+- **Money:** prices are integer cents; Meta message costs are `numeric` USD.
+- **Messages** record their `author` (`contact`, `bot`, `human`); the direction follows from it, so it is not stored separately.
+- **Hours and prices have one source:** `availability_rules` and `services`. Knowledge items hold everything else, so the two never disagree.
+
+### Guarantees enforced by the database
+
+| Guarantee                         | Mechanism                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Tenants are isolated              | Row Level Security on every table; composite foreign keys keep every reference inside one tenant |
+| No double booking                 | Exclusion constraint on `(tenant_id, tstzrange(starts_at, ends_at))` for booked appointments     |
+| Webhook retries are harmless      | `messages.wa_message_id` is unique                                                               |
+| One open conversation per contact | Partial unique index on `conversations (contact_id) where status <> 'closed'`                    |
+| Right to erasure (LOPDP)          | Deleting a contact cascades to their conversations, messages, handoffs and appointments          |
+
+Each guarantee has a pgTAP test in [`supabase/tests`](supabase/tests), and each test is checked to fail when its guarantee is removed.
+
 ## Multi-tenancy
 
-- Every table carries `tenant_id`.
-- Postgres **Row Level Security** is enabled on every table. Panel users authenticate with Supabase Auth and only see rows of the tenants they belong to (`tenant_users`).
-- The API resolves the tenant from the WhatsApp `phone_number_id` (or the demo tenant for the simulator) and every repository query is scoped by it.
-- A tenant-isolation test proves one business cannot read another's data.
+- Every table carries `tenant_id`, and composite foreign keys such as `(tenant_id, contact_id) → contacts (tenant_id, id)` make it impossible to link rows of different tenants, even with the service role.
+- **Row Level Security** is enabled on every table. A test fails if a table is ever added without it.
+- Panel users sign in with Supabase Auth. `tenant_users` links them to their tenants, and policies check `tenant_id in (select private.member_tenant_ids())`: a `security definer` function in a schema the Data API does not expose, evaluated once per query rather than once per row.
+- The `anon` role has no policies, so it can read and write nothing.
+- The API uses the service role, which bypasses RLS, and scopes every query by the tenant it resolves from the WhatsApp `phone_number_id` (or the demo tenant for the simulator).
+- Owner-only permissions (settings, team management) arrive with the panel.
 
 ## Reliability rules (planned)
 
@@ -122,7 +160,7 @@ Node 24 runs `.ts` files by stripping types, so the API has no build step and no
 
 ### 5. Supabase SQL migrations instead of Drizzle
 
-The spec asked for one or the other. The schema's most important parts are SQL-native: RLS policies, an exclusion constraint against double booking, full-text search indexes and Postgres functions. Supabase migrations express them directly, run on the same CLI that powers local development, and `supabase gen types` produces TypeScript types from the real schema. Drizzle would add a second source of truth for the schema without removing the need for raw SQL. The data-access client used inside the Postgres adapters is chosen in Phase 1.
+The spec asked for one or the other. The schema's most important parts are SQL-native: RLS policies, an exclusion constraint against double booking, full-text search indexes and Postgres functions. Supabase migrations express them directly, run on the same CLI that powers local development, and `supabase gen types` produces TypeScript types from the real schema. Drizzle would add a second source of truth for the schema without removing the need for raw SQL. The data-access client used inside the Postgres adapters is chosen in Phase 2, where the repositories are written.
 
 ### 6. Vitest for tests
 
@@ -135,3 +173,11 @@ Unofficial clients (Baileys, whatsapp-web.js) violate WhatsApp's terms and get n
 ### 8. `claude-haiku-5-5` as the default model
 
 Fast and inexpensive for short customer-service turns. The model is a per-tenant setting, so a business can opt into a larger one.
+
+### 9. pgTAP for database tests
+
+RLS policies and constraints are database behavior, so they are tested in the database: pgTAP files in `supabase/tests`, run by `supabase test db`, each inside a transaction that rolls back. No client library or network is involved, and nothing persists between runs. Application logic stays on Vitest.
+
+### 10. One agenda per business
+
+The MVP targets businesses with a single bookable agenda (one dentist, one chair), so overlapping appointments are blocked per tenant. Businesses with several staff members or chairs need a resources table and an overlap rule per resource; that is on the [roadmap](ROADMAP.md).

@@ -49,12 +49,12 @@ Dependencies point inward only. `packages/core` never imports Hono, Supabase, th
 
 ### Workspaces
 
-| Workspace       | Role                                                                    | Status                                      |
-| --------------- | ----------------------------------------------------------------------- | ------------------------------------------- |
-| `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Demo endpoint, Claude and Postgres adapters |
-| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page, `/demo` chat                  |
-| `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Agent and tools                             |
-| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS                              |
+| Workspace       | Role                                                                    | Status                                                                   |
+| --------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Demo endpoint, WhatsApp webhook and client, Claude and Postgres adapters |
+| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page, `/demo` chat                                               |
+| `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Agent and tools                                                          |
+| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS                                                           |
 
 Layout:
 
@@ -67,6 +67,7 @@ packages/core/src/
 packages/core/test/            sample conversations against fakes of every port
 apps/api/src/
   http/                        inbound adapters: the demo route and its rate limiter
+  whatsapp/                    WhatsApp adapters: webhook, reply dispatcher, Cloud API client
   adapters/                    outbound adapters: anthropic, postgres
   container.ts                 wires the outbound adapters into the use case
   app.ts                       Hono app: routes and CORS
@@ -75,17 +76,20 @@ apps/web/src/app/demo/         the simulator chat
 apps/api/eval/                 prompt eval against the real model
 ```
 
-## Message flow (planned)
+## Message flow
 
 What happens when a customer writes on WhatsApp:
 
-1. Meta calls `POST /webhooks/whatsapp`. The inbound adapter verifies `X-Hub-Signature-256`, stores the message keyed by its unique `wa_message_id` (a duplicate delivery is a no-op) and answers 200 immediately.
-2. Messages from the same contact are grouped for a few seconds, so three quick messages produce one reply.
-3. The adapter turns the payload into a channel-agnostic message and calls the _handle incoming message_ use case with the tenant resolved from `phone_number_id`.
-4. The use case stores the message. If the conversation is in `human` status, it stops there. Otherwise it loads the last 20 messages and runs the agent (see below).
-5. The reply goes out through the message sender port; the outbound message is stored with its category, estimated cost and token usage.
+1. Meta calls `POST /webhooks/whatsapp`. The webhook checks `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret) and resolves the tenant from `metadata.phone_number_id`.
+2. Each message goes to the _record incoming message_ use case. It is stored keyed by its unique `wa_message_id`, so a delivery Meta retries is a no-op, and it renews the conversation's 24-hour window. Text is stored as is; other types as `[audio]`, `[image]` and so on, which the agent answers by asking for text.
+3. The webhook answers 200 once every message is stored. If storing fails it answers 500 and Meta retries.
+4. The dispatcher waits 3 seconds after a contact's last message, so three quick messages get one reply, and runs one reply at a time per contact.
+5. The reply job marks the latest message as read with the typing indicator, then calls the _reply to contact_ use case. It stops if a person handles the conversation or nothing new arrived; otherwise it runs the agent over the last 20 messages (see below) and stores the reply with its category and token usage.
+6. The Cloud API client sends the reply, retrying transient failures.
 
-The simulator follows the same path from step 3 on, through its own inbound route.
+Customers who use a WhatsApp username may arrive without a phone number. They are keyed by their business-scoped user ID (`bsuid:<id>`), and replies are addressed with `recipient` instead of `to`.
+
+The simulator calls _handle incoming message_, which records and replies in one step, through its own route.
 
 ## The simulator
 
@@ -172,15 +176,17 @@ Each guarantee has a pgTAP test in [`supabase/tests`](supabase/tests), and each 
 - The API uses the service role, which bypasses RLS, and scopes every query by the tenant it resolves from the WhatsApp `phone_number_id` (or the demo tenant for the simulator).
 - Owner-only permissions (settings, team management) arrive with the panel.
 
-## Reliability rules (planned)
+## Reliability rules
 
 | Concern                         | Approach                                                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Meta retries webhooks           | Unique constraint on `wa_message_id`; insert-or-ignore before processing                                     |
-| Bursts of messages              | Per-contact grouping window, processed in order                                                              |
+| Meta retries webhooks           | Unique constraint on `wa_message_id`; insert-or-ignore before replying                                       |
+| Lost replies                    | The message is stored before Meta gets its 200; a failure before that returns 500 so Meta retries            |
+| Bursts of messages              | 3-second grouping window per contact, one reply at a time per contact                                        |
+| Duplicate replies               | The reply use case answers only when the latest message is from the customer                                 |
 | Double booking                  | Enforced by the database (exclusion constraint on the time range per tenant), not only by application checks |
-| Outbound failures               | Retries with exponential backoff on 5xx and rate-limit responses                                             |
-| 24-hour window                  | Free-form replies only inside the window; approved templates outside it                                      |
+| Outbound failures               | Up to 3 attempts with exponential backoff and jitter on network errors, 5xx, 429 and Meta's transient codes  |
+| 24-hour window                  | Renewed on each customer message; templates for messages outside it arrive with the reminders in Phase 6     |
 | Off-topic and medical questions | System prompt rules, sample-conversation tests, and `pnpm eval` against the real model                       |
 
 ## Decision log
@@ -238,3 +244,7 @@ The SDK's tool runner would tie the core to the Anthropic SDK. A short loop behi
 ### 13. Demo protection without new infrastructure
 
 The public demo needs a per-IP rate limit and a global daily cap, but not Redis. The per-IP limiter is an in-memory sliding window, which is enough for one API instance; it moves to Postgres if the API ever runs on several. The daily cap counts today's customer messages in the `messages` table, so a restart cannot reset the protection on the bill. The client IP comes from the socket for now; behind the production proxy it will come from the proxy's header, configured with the deploy in Phase 7.
+
+### 14. Record first, reply later
+
+A WhatsApp message is stored by one use case and answered by another. Storing must finish before Meta gets its 200, and it is cheap; replying calls the model and can wait. Splitting them lets the webhook answer Meta at once, lets a burst of messages get one reply that sees all of them, and makes a retried delivery harmless. The grouping and per-contact ordering run in memory on one API instance: a restart loses pending replies but never messages. If the API runs on several instances, the dispatcher moves to a job queue in Postgres.

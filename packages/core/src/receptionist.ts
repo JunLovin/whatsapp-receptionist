@@ -1,0 +1,89 @@
+import { runAgent } from './agent/run-agent.ts';
+import { type MessageCategory, NotFoundError } from './domain.ts';
+import type { Appointments, Business, Conversations, LanguageModel } from './ports.ts';
+
+const HISTORY_LIMIT = 20;
+
+export interface IncomingMessage {
+  phone: string;
+  text: string;
+  externalId?: string;
+}
+
+export interface HandledMessage {
+  reply: string | null;
+  handedOff: boolean;
+}
+
+export interface ReplyOptions {
+  category?: MessageCategory;
+}
+
+export interface ReceptionistDependencies {
+  model: LanguageModel;
+  business: Business;
+  appointments: Appointments;
+  conversations: Conversations;
+  now: () => Date;
+}
+
+export function createReceptionist(deps: ReceptionistDependencies) {
+  async function tenantOrThrow(tenantId: string) {
+    const tenant = await deps.business.tenant(tenantId);
+    if (!tenant) throw new NotFoundError(`Tenant ${tenantId} not found.`);
+    return tenant;
+  }
+
+  async function recordIncomingMessage(tenantId: string, message: IncomingMessage) {
+    await tenantOrThrow(tenantId);
+    const conversation = await deps.conversations.open(tenantId, message.phone);
+    const recorded = await deps.conversations.addMessage(conversation, {
+      author: 'contact',
+      body: message.text,
+      externalId: message.externalId,
+    });
+    return { recorded };
+  }
+
+  async function replyToContact(
+    tenantId: string,
+    phone: string,
+    options: ReplyOptions = {},
+  ): Promise<HandledMessage> {
+    const tenant = await tenantOrThrow(tenantId);
+    const conversation = await deps.conversations.open(tenantId, phone);
+    if (conversation.status !== 'bot') return { reply: null, handedOff: true };
+
+    const history = await deps.conversations.recentMessages(conversation, HISTORY_LIMIT);
+    if (history.at(-1)?.author !== 'contact') return { reply: null, handedOff: false };
+
+    const reply = await runAgent({
+      model: deps.model,
+      tenant,
+      history,
+      now: deps.now(),
+      tools: { ...deps, conversation },
+    });
+
+    await deps.conversations.addMessage(conversation, {
+      author: 'bot',
+      body: reply.text,
+      category: options.category,
+      ...reply.usage,
+    });
+    return { reply: reply.text, handedOff: conversation.status !== 'bot' };
+  }
+
+  async function handleIncomingMessage(
+    tenantId: string,
+    message: IncomingMessage,
+    options?: ReplyOptions,
+  ): Promise<HandledMessage> {
+    await recordIncomingMessage(tenantId, message);
+    return replyToContact(tenantId, message.phone, options);
+  }
+
+  return { recordIncomingMessage, replyToContact, handleIncomingMessage };
+}
+
+export type Receptionist = ReturnType<typeof createReceptionist>;

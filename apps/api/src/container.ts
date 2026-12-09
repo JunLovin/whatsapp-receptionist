@@ -1,4 +1,4 @@
-import { createHandleIncomingMessage, type LanguageModel } from '@receptionist/core';
+import { createReceptionist, type LanguageModel } from '@receptionist/core';
 import { anthropicLanguageModel } from './adapters/anthropic-language-model.ts';
 import { postgresAppointments } from './adapters/postgres/appointments.ts';
 import { postgresBusiness } from './adapters/postgres/business.ts';
@@ -6,19 +6,20 @@ import { postgresConversations } from './adapters/postgres/conversations.ts';
 import { connect } from './adapters/postgres/database.ts';
 import { postgresUsage } from './adapters/postgres/usage.ts';
 
-export interface ReceptionistOptions {
+export interface ContainerOptions {
   databaseUrl: string;
   model?: LanguageModel;
 }
 
-export function createReceptionist({ databaseUrl, model }: ReceptionistOptions) {
+export function createContainer({ databaseUrl, model }: ContainerOptions) {
   const sql = connect(databaseUrl);
-  const handleIncomingMessage = createHandleIncomingMessage({
+  const business = postgresBusiness(sql);
+  const receptionist = createReceptionist({
     model: model ?? anthropicLanguageModel(),
-    business: postgresBusiness(sql),
+    business,
     appointments: postgresAppointments(sql),
     conversations: postgresConversations(sql),
     now: () => new Date(),
   });
-  return { handleIncomingMessage, usage: postgresUsage(sql), sql, close: () => sql.end() };
+  return { receptionist, business, usage: postgresUsage(sql), sql, close: () => sql.end() };
 }

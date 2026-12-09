@@ -2,6 +2,8 @@ export type ConversationStatus = 'bot' | 'human' | 'closed';
 
 export type MessageAuthor = 'contact' | 'bot' | 'human';
 
+export type MessageCategory = 'service' | 'utility' | 'marketing' | 'authentication';
+
 export interface Tenant {
   id: string;
   name: string;

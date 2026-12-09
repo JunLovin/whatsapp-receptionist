@@ -2,10 +2,16 @@ import type {
   Appointment,
   BusinessInfo,
   Conversation,
+  MessageCategory,
   StoredMessage,
   Tenant,
   TokenUsage,
 } from './domain.ts';
+
+export interface NewMessage extends StoredMessage, Partial<TokenUsage> {
+  externalId?: string;
+  category?: MessageCategory;
+}
 
 export interface Business {
   tenant(tenantId: string): Promise<Tenant | null>;
@@ -28,10 +34,7 @@ export interface Appointments {
 export interface Conversations {
   open(tenantId: string, phone: string): Promise<Conversation>;
   recentMessages(conversation: Conversation, limit: number): Promise<StoredMessage[]>;
-  addMessage(
-    conversation: Conversation,
-    message: StoredMessage & Partial<TokenUsage>,
-  ): Promise<void>;
+  addMessage(conversation: Conversation, message: NewMessage): Promise<boolean>;
   setContactName(conversation: Conversation, name: string): Promise<void>;
   handOff(conversation: Conversation, reason: string): Promise<void>;
 }

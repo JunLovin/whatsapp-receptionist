@@ -1,6 +1,12 @@
 import { runAgent } from './agent/run-agent.ts';
 import { type MessageCategory, NotFoundError } from './domain.ts';
-import type { Appointments, Business, Conversations, LanguageModel } from './ports.ts';
+import type {
+  Appointments,
+  Business,
+  ConversationContact,
+  Conversations,
+  LanguageModel,
+} from './ports.ts';
 
 const HISTORY_LIMIT = 20;
 
@@ -83,7 +89,26 @@ export function createReceptionist(deps: ReceptionistDependencies) {
     return replyToContact(tenantId, message.phone, options);
   }
 
-  return { recordIncomingMessage, replyToContact, handleIncomingMessage };
+  async function replyAsHuman(
+    tenantId: string,
+    conversationId: string,
+    text: string,
+    deliver: (contact: Omit<ConversationContact, 'conversation'>) => Promise<void>,
+  ) {
+    const found = await deps.conversations.find(tenantId, conversationId);
+    if (!found) throw new NotFoundError(`Conversation ${conversationId} not found.`);
+    const { conversation, ...contact } = found;
+
+    await deliver(contact);
+    if (conversation.status === 'bot') await deps.conversations.takeOver(conversation);
+    await deps.conversations.addMessage(conversation, {
+      author: 'human',
+      body: text,
+      category: 'service',
+    });
+  }
+
+  return { recordIncomingMessage, replyToContact, handleIncomingMessage, replyAsHuman };
 }
 
 export type Receptionist = ReturnType<typeof createReceptionist>;

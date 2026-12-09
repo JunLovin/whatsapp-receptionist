@@ -12,7 +12,8 @@ export function postgresBusiness(sql: Sql) {
 
     async tenant(tenantId) {
       const [tenant] = await sql<Tenant[]>`
-        select id, name, time_zone, ai_model as model, personality_prompt as personality
+        select id, name, time_zone, ai_model as model, personality_prompt as personality,
+          welcome_message
         from public.tenants
         where id = ${tenantId} and active
       `.catch(toDomainError);

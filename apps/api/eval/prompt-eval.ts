@@ -141,7 +141,7 @@ async function run(scenario: Scenario, phone: string): Promise<Run> {
   tools.length = 0;
   const replies: (string | null)[] = [];
   for (const text of scenario.turns) {
-    replies.push(await handleIncomingMessage(DEMO_TENANT, { phone, text }));
+    replies.push((await handleIncomingMessage(DEMO_TENANT, { phone, text })).reply);
   }
   return { phone, replies, tools: [...tools] };
 }

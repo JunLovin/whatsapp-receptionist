@@ -5,6 +5,7 @@ import { postgresAppointments } from './appointments.ts';
 import { postgresBusiness } from './business.ts';
 import { postgresConversations } from './conversations.ts';
 import { connect } from './database.ts';
+import { postgresUsage } from './usage.ts';
 
 const sql = connect(
   process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
@@ -12,6 +13,7 @@ const sql = connect(
 const business = postgresBusiness(sql);
 const appointments = postgresAppointments(sql);
 const conversations = postgresConversations(sql);
+const usage = postgresUsage(sql);
 
 const tenantId = randomUUID();
 const serviceId = randomUUID();
@@ -123,5 +125,20 @@ describe('postgres appointments and conversations', () => {
       select reason from public.handoffs where conversation_id = ${first.id}
     `;
     expect([...handoffs]).toEqual([{ reason: 'Customer asked for a person' }]);
+  });
+
+  it("counts only today's customer messages for the demo cap", async () => {
+    const before = await usage.contactMessagesToday(tenantId);
+    const conversation = await conversations.open(tenantId, '593990000104');
+
+    await conversations.addMessage(conversation, { author: 'contact', body: 'hola' });
+    await conversations.addMessage(conversation, { author: 'contact', body: '¿siguen ahí?' });
+    await conversations.addMessage(conversation, { author: 'bot', body: 'Sí' });
+    await sql`
+      insert into public.messages (tenant_id, conversation_id, author, body, created_at)
+      values (${tenantId}, ${conversation.id}, 'contact', 'ayer', now() - interval '2 days')
+    `;
+
+    expect(await usage.contactMessagesToday(tenantId)).toBe(before + 2);
   });
 });

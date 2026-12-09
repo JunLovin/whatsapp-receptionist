@@ -9,6 +9,11 @@ export interface IncomingMessage {
   text: string;
 }
 
+export interface HandledMessage {
+  reply: string | null;
+  handedOff: boolean;
+}
+
 export interface ReceptionistDependencies {
   model: LanguageModel;
   business: Business;
@@ -21,13 +26,13 @@ export function createHandleIncomingMessage(deps: ReceptionistDependencies) {
   return async function handleIncomingMessage(
     tenantId: string,
     message: IncomingMessage,
-  ): Promise<string | null> {
+  ): Promise<HandledMessage> {
     const tenant = await deps.business.tenant(tenantId);
     if (!tenant) throw new NotFoundError(`Tenant ${tenantId} not found.`);
 
     const conversation = await deps.conversations.open(tenantId, message.phone);
     await deps.conversations.addMessage(conversation, { author: 'contact', body: message.text });
-    if (conversation.status !== 'bot') return null;
+    if (conversation.status !== 'bot') return { reply: null, handedOff: true };
 
     const reply = await runAgent({
       model: deps.model,
@@ -42,6 +47,6 @@ export function createHandleIncomingMessage(deps: ReceptionistDependencies) {
       body: reply.text,
       ...reply.usage,
     });
-    return reply.text;
+    return { reply: reply.text, handedOff: conversation.status !== 'bot' };
   };
 }

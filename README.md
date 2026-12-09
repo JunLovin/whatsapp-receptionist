@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** early development. Phases 0 to 2 of 7 are done: tooling, the multi-tenant data layer and the agent. See the [roadmap](ROADMAP.md).
+> **Status:** early development. Phases 0 to 3 of 7 are done: tooling, the multi-tenant data layer, the agent and the web demo. See the [roadmap](ROADMAP.md).
 
 ## What it does
 
@@ -62,12 +62,20 @@ pnpm dev
 ```
 
 - API: http://localhost:3001 (`GET /health`)
-- Web: http://localhost:3000
+- Web: http://localhost:3000, demo chat at http://localhost:3000/demo
 - Supabase Studio: http://localhost:54323
 
 `pnpm db:start` applies the migrations and loads the demo clinic, _Clínica Dental Sonríe_. Stop the local database with `pnpm db:stop`.
 
 The agent calls the Claude API. To run it against the real model, set `ANTHROPIC_API_KEY` in `apps/api/.env` (or sign in with `ant auth login`). Tests use a mocked model and need no key.
+
+### Try the demo
+
+1. `pnpm db:start` and set `ANTHROPIC_API_KEY` in `apps/api/.env`.
+2. `pnpm dev`.
+3. Open http://localhost:3000/demo and write to the clinic: ask for prices or opening hours, book an appointment, move or cancel it, or ask for a person.
+
+The demo is rate limited per IP (10 messages a minute, 60 a day) and capped at `DEMO_DAILY_MESSAGE_LIMIT` customer messages a day overall.
 
 ## Scripts
 

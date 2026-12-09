@@ -1,0 +1,104 @@
+# WhatsApp Receptionist
+
+[![CI](https://github.com/JunLovin/whatsapp-receptionist/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JunLovin/whatsapp-receptionist/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
+
+> **Status:** early development. Phase 0 of 7 is done. See the [roadmap](ROADMAP.md).
+
+## What it does
+
+- **Answers questions** about hours, prices, location and services using only what the business provided. It never invents a price or a time slot.
+- **Books, reschedules and cancels appointments** against real availability, with double booking prevented by the database.
+- **Hands off to a human** when it does not know the answer, when the customer asks, or on sensitive topics. It never gives medical advice.
+- **Gives the owner a web panel** to edit business information, follow conversations, manage appointments and see metrics, including message and AI costs.
+- **Is multi-tenant from day one.** Every row belongs to a business and Postgres Row Level Security keeps businesses isolated.
+
+The demo business is _Clínica Dental Sonríe_, a fictional dental clinic in Quito, Ecuador. Customer-facing text is in Spanish.
+
+## How it works
+
+```mermaid
+flowchart LR
+  WA[WhatsApp] -- webhook --> API[apps/api]
+  SIM["Simulator (/demo)"] --> API
+  API --> CORE["packages/core<br/>agent + use cases"]
+  CORE --> LLM[Claude API]
+  CORE --> DB[(Supabase Postgres)]
+  API -- reply --> WA
+  PANEL[Admin panel] --> DB
+```
+
+The agent lives in a framework-free core and knows nothing about WhatsApp. WhatsApp and the web simulator are two adapters over the same use cases, which keeps the agent easy to test and lets anyone try it from a browser. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the full picture and the decision log.
+
+## Tech stack
+
+| Area                 | Technology                                   |
+| -------------------- | -------------------------------------------- |
+| Language             | TypeScript (strict)                          |
+| Monorepo             | pnpm workspaces                              |
+| API and webhook      | Node.js 24, Hono                             |
+| Admin panel and demo | Next.js (App Router), Tailwind CSS           |
+| Database and auth    | Supabase: Postgres, Auth, Row Level Security |
+| AI                   | Claude API with tool use                     |
+| Messaging            | WhatsApp Cloud API                           |
+| Lint and format      | Biome                                        |
+| Tests                | Vitest                                       |
+| CI                   | GitHub Actions                               |
+
+## Getting started
+
+Prerequisites: Node.js 24, pnpm 11 and Docker.
+
+```bash
+git clone https://github.com/JunLovin/whatsapp-receptionist.git
+cd whatsapp-receptionist
+pnpm install
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+pnpm db:start
+pnpm dev
+```
+
+- API: http://localhost:3001 (`GET /health`)
+- Web: http://localhost:3000
+- Supabase Studio: http://localhost:54323
+
+Stop the local database with `pnpm db:stop`.
+
+## Scripts
+
+| Command          | Description                                          |
+| ---------------- | ---------------------------------------------------- |
+| `pnpm dev`       | Run the API and the web app in watch mode            |
+| `pnpm build`     | Build every workspace                                |
+| `pnpm lint`      | Lint and check formatting with Biome                 |
+| `pnpm format`    | Fix formatting and import order                      |
+| `pnpm typecheck` | Type-check every workspace                           |
+| `pnpm test`      | Run the test suite with Vitest                       |
+| `pnpm db:start`  | Start the local Supabase stack (Docker)              |
+| `pnpm db:stop`   | Stop the local Supabase stack                        |
+| `pnpm db:reset`  | Recreate the local database from migrations and seed |
+
+## Project structure
+
+```
+apps/
+  api/          Hono server: webhook, simulator endpoint, adapters, composition root
+  web/          Next.js: admin panel and public demo
+packages/
+  core/         Domain, use cases, ports and the agent (from Phase 2)
+supabase/       Local stack config, migrations, RLS policies, seed
+```
+
+## Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md): hexagonal design, message flow, multi-tenancy and decisions
+- [SPEC.md](SPEC.md): product specification
+- [ROADMAP.md](ROADMAP.md): phases and what comes after the MVP
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, branching, commits and code standards
+
+## License
+
+[MIT](LICENSE) © Said Ruíz

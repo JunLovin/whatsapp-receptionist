@@ -150,11 +150,16 @@ const handlers: Record<ToolName, (input: Input, ctx: ToolContext) => Promise<unk
     return { cancelled: true };
   },
 
-  handoff_to_human: async (input, { conversations, conversation }) => {
-    await conversations.handOff(conversation, text(input, 'reason'));
+  handoff_to_human: async (input, ctx) => {
+    await handOff(ctx, text(input, 'reason'));
     return { handedOff: true };
   },
 };
+
+export async function handOff({ conversations, conversation }: ToolContext, reason: string) {
+  await conversations.handOff(conversation, reason);
+  conversation.status = 'human';
+}
 
 export async function runTool(call: ToolCall, ctx: ToolContext): Promise<ToolResult> {
   const handler = handlers[call.name as ToolName];

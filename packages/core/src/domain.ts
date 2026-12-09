@@ -10,6 +10,7 @@ export interface Tenant {
   timeZone: string;
   model: string;
   personality: string;
+  welcomeMessage: string;
 }
 
 export interface Conversation {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FALLBACK_REPLY } from '../src/agent/run-agent.ts';
 import { NotFoundError } from '../src/domain.ts';
 import type { ModelMessage, ModelTurn, ToolResult } from '../src/ports.ts';
@@ -167,6 +167,14 @@ describe('handleIncomingMessage', () => {
     expect(requests[0]?.system).toContain('unrelated to the business');
   });
 
+  it('greets new customers with the welcome message', async () => {
+    const { send, requests } = setup([say('¡Bienvenido a la clínica! ¿En qué te ayudo?')]);
+
+    await send('Hola');
+
+    expect(requests[0]?.system).toContain('¡Bienvenido a la clínica!');
+  });
+
   it('gives no medical advice and offers an appointment', async () => {
     const { send, requests } = setup([say('El doctor debe revisarte. ¿Te agendo una consulta?')]);
 
@@ -302,5 +310,50 @@ describe('recordIncomingMessage and replyToContact', () => {
 
     expect(second).toEqual({ reply: null, handedOff: false });
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe('replyAsHuman', () => {
+  async function started() {
+    const context = setup([]);
+    await context.receptionist.recordIncomingMessage(TENANT.id, { phone: CUSTOMER, text: 'Hola' });
+    const conversation = await context.conversations.port.open(TENANT.id, CUSTOMER);
+    return { ...context, conversation };
+  }
+
+  it('delivers the reply, takes the conversation over and stores it', async () => {
+    const { receptionist, conversations, conversation } = await started();
+    const deliver = vi.fn(async () => {});
+
+    await receptionist.replyAsHuman(TENANT.id, conversation.id, 'Te atiendo yo', deliver);
+
+    expect(deliver).toHaveBeenCalledWith({ phone: CUSTOMER, windowOpen: true });
+    expect((await conversations.port.open(TENANT.id, CUSTOMER)).status).toBe('human');
+    expect(conversations.messages.get(conversation.id)?.at(-1)).toEqual({
+      author: 'human',
+      body: 'Te atiendo yo',
+      category: 'service',
+    });
+  });
+
+  it('stores nothing when the delivery fails', async () => {
+    const { receptionist, conversations, conversation } = await started();
+    conversations.closedWindows.add(CUSTOMER);
+
+    await expect(
+      receptionist.replyAsHuman(TENANT.id, conversation.id, 'Hola', async ({ windowOpen }) => {
+        if (!windowOpen) throw new Error('window closed');
+      }),
+    ).rejects.toThrow('window closed');
+    expect(conversations.messages.get(conversation.id)).toHaveLength(1);
+    expect((await conversations.port.open(TENANT.id, CUSTOMER)).status).toBe('bot');
+  });
+
+  it('rejects a conversation of another tenant', async () => {
+    const { receptionist, conversation } = await started();
+
+    await expect(
+      receptionist.replyAsHuman('other-tenant', conversation.id, 'Hola', async () => {}),
+    ).rejects.toThrow(NotFoundError);
   });
 });

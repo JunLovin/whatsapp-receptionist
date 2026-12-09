@@ -26,6 +26,27 @@ export function postgresConversations(sql: Sql): Conversations {
       return conversation;
     },
 
+    async find(tenantId, conversationId) {
+      const [found] = await sql<(Conversation & { phone: string; windowOpen: boolean })[]>`
+        select
+          c.id, c.tenant_id, c.contact_id, c.status, k.phone,
+          coalesce(c.window_expires_at > now(), false) as window_open
+        from public.conversations c
+        join public.contacts k on k.id = c.contact_id
+        where c.tenant_id = ${tenantId} and c.id = ${conversationId}
+      `.catch(toDomainError);
+      if (!found) return null;
+      const { phone, windowOpen, ...conversation } = found;
+      return { conversation, phone, windowOpen };
+    },
+
+    async takeOver(conversation) {
+      await sql`
+        update public.conversations set status = 'human'
+        where tenant_id = ${conversation.tenantId} and id = ${conversation.id}
+      `;
+    },
+
     async recentMessages(conversation, limit) {
       const messages = await sql<StoredMessage[]>`
         select author, body

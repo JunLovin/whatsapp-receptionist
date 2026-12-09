@@ -7,7 +7,8 @@
     "start": "node src/main.ts",
     "typecheck": "tsc",
     "eval": "node --env-file-if-exists=.env eval/prompt-eval.ts",
-    "whatsapp:link": "node --env-file-if-exists=.env scripts/link-whatsapp.ts"
+    "whatsapp:link": "node --env-file-if-exists=.env scripts/link-whatsapp.ts",
+    "panel:invite": "node --env-file-if-exists=.env scripts/invite-member.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",

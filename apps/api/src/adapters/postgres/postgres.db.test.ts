@@ -48,6 +48,7 @@ describe('postgres business', () => {
       timeZone: 'America/Guayaquil',
       model: 'claude-haiku-5-5',
       personality: '',
+      welcomeMessage: '',
     });
     expect(await business.tenant(randomUUID())).toBeNull();
   });
@@ -171,6 +172,26 @@ describe('postgres appointments and conversations', () => {
       from public.conversations where id = ${conversation.id}
     `;
     expect(Number(window?.hours)).toBeCloseTo(24, 1);
+  });
+});
+
+describe('postgres conversation lookup', () => {
+  it('finds a conversation with its contact and window, and lets a person take it over', async () => {
+    const conversation = await conversations.open(tenantId, '593990000106');
+
+    expect(await conversations.find(tenantId, conversation.id)).toEqual({
+      conversation,
+      phone: '593990000106',
+      windowOpen: false,
+    });
+    await conversations.addMessage(conversation, { author: 'contact', body: 'Hola' });
+    await conversations.takeOver(conversation);
+
+    expect(await conversations.find(tenantId, conversation.id)).toMatchObject({
+      conversation: { status: 'human' },
+      windowOpen: true,
+    });
+    expect(await conversations.find(randomUUID(), conversation.id)).toBeNull();
   });
 });
 

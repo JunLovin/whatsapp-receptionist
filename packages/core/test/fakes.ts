@@ -23,6 +23,7 @@ export const TENANT: Tenant = {
   timeZone: 'America/Guayaquil',
   model: 'test-model',
   personality: 'Tono cercano.',
+  welcomeMessage: '¡Bienvenido a la clínica!',
 };
 
 export const CLEANING = 'service-cleaning';
@@ -89,6 +90,7 @@ export function fakeConversations() {
   const conversations = new Map<string, Conversation>();
   const messages = new Map<string, NewMessage[]>();
   const externalIds = new Set<string>();
+  const closedWindows = new Set<string>();
   const names = new Map<string, string>();
   const handoffs: string[] = [];
 
@@ -104,6 +106,23 @@ export function fakeConversations() {
       };
       conversations.set(phone, created);
       return { ...created };
+    },
+    find: async (tenantId, conversationId) => {
+      for (const [phone, conversation] of conversations) {
+        if (conversation.id === conversationId && conversation.tenantId === tenantId) {
+          return {
+            conversation: { ...conversation },
+            phone,
+            windowOpen: !closedWindows.has(phone),
+          };
+        }
+      }
+      return null;
+    },
+    takeOver: async (conversation) => {
+      for (const stored of conversations.values()) {
+        if (stored.id === conversation.id) stored.status = 'human';
+      }
     },
     recentMessages: async (conversation, limit) =>
       (messages.get(conversation.id) ?? []).slice(-limit),
@@ -125,7 +144,7 @@ export function fakeConversations() {
       handoffs.push(reason);
     },
   };
-  return { port, messages, names, handoffs };
+  return { port, messages, names, handoffs, closedWindows };
 }
 
 export const say = (text: string): ModelTurn => turn([{ type: 'text', text }], 'end_turn');

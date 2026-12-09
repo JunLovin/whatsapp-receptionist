@@ -52,7 +52,7 @@ Dependencies point inward only. `packages/core` never imports Hono, Supabase, th
 | Workspace       | Role                                                                    | Status                                                                   |
 | --------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Demo endpoint, WhatsApp webhook and client, Claude and Postgres adapters |
-| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page, `/demo` chat                                               |
+| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page, `/demo` chat, admin panel                                  |
 | `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Agent and tools                                                          |
 | `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS                                                           |
 
@@ -66,13 +66,18 @@ packages/core/src/
   agent/                       system prompt, tools and the tool-use loop
 packages/core/test/            sample conversations against fakes of every port
 apps/api/src/
-  http/                        inbound adapters: the demo route and its rate limiter
+  http/                        inbound adapters: the demo route, its rate limiter, the panel reply route
   whatsapp/                    WhatsApp adapters: webhook, reply dispatcher, Cloud API client
-  adapters/                    outbound adapters: anthropic, postgres
+  adapters/                    outbound adapters: anthropic, postgres, supabase auth
   container.ts                 wires the outbound adapters into the use case
   app.ts                       Hono app: routes and CORS
   main.ts                      composition root: config, limits and the HTTP server
-apps/web/src/app/demo/         the simulator chat
+apps/web/src/
+  app/demo/                    the simulator chat
+  app/login/, app/auth/        magic-link sign-in
+  app/panel/                   the admin panel: conversations, appointments, business, settings
+  lib/supabase/                Supabase clients and the generated database types
+  proxy.ts                     refreshes the session and guards /panel
 apps/api/eval/                 prompt eval against the real model
 ```
 
@@ -174,7 +179,25 @@ Each guarantee has a pgTAP test in [`supabase/tests`](supabase/tests), and each 
 - Panel users sign in with Supabase Auth. `tenant_users` links them to their tenants, and policies check `tenant_id in (select private.member_tenant_ids())`: a `security definer` function in a schema the Data API does not expose, evaluated once per query rather than once per row.
 - The `anon` role has no policies, so it can read and write nothing.
 - The API uses the service role, which bypasses RLS, and scopes every query by the tenant it resolves from the WhatsApp `phone_number_id` (or the demo tenant for the simulator).
-- Owner-only permissions (settings, team management) arrive with the panel.
+- Owners, and only owners, may update their tenant, and only the `name`, `personality_prompt`, `welcome_message` and `whatsapp_phone_number_id` columns (column grants plus a policy on `private.owner_tenant_ids()`). The model and the `active` flag stay out of the panel's reach.
+- Panel accounts are invite-only: the login page never creates users, and `pnpm panel:invite` creates the user with the Auth admin API and adds the membership.
+
+## The panel
+
+The panel is a Next.js app that talks to Supabase **as the signed-in user**. Row Level Security already limits every table to the user's tenant, so the database is the panel's API:
+
+- Server Components read with the user's session (`@supabase/ssr`, cookies refreshed by `proxy.ts`).
+- Server Actions write the same way: services, opening hours, closed days, knowledge items, appointments, handoff status, settings, deleting a customer's data.
+- Supabase Realtime streams `conversations` and `messages` under the same policies, so the conversation list and the chat refresh live.
+- Manual appointments are inserted directly. The exclusion constraint rejects overlaps (shown as "Ese horario ya está ocupado"), and owners may book outside the opening hours on purpose.
+
+The one write that goes through the API is **a reply from the owner**, because it must be sent on WhatsApp and only the API holds the WhatsApp token. `POST /panel/conversations/:id/messages`:
+
+1. checks the user's access token with Supabase Auth, then checks their membership in the conversation's tenant;
+2. calls the _reply as human_ use case;
+3. that use case delivers first (WhatsApp, only inside the 24-hour window; demo visitors are only stored), then takes the conversation over and stores the reply.
+
+A failed delivery stores nothing, so the panel never shows a message the customer did not get.
 
 ## Reliability rules
 
@@ -248,3 +271,7 @@ The public demo needs a per-IP rate limit and a global daily cap, but not Redis.
 ### 14. Record first, reply later
 
 A WhatsApp message is stored by one use case and answered by another. Storing must finish before Meta gets its 200, and it is cheap; replying calls the model and can wait. Splitting them lets the webhook answer Meta at once, lets a burst of messages get one reply that sees all of them, and makes a retried delivery harmless. The grouping and per-contact ordering run in memory on one API instance: a restart loses pending replies but never messages. If the API runs on several instances, the dispatcher moves to a job queue in Postgres.
+
+### 15. RLS as the panel's API
+
+The panel reads and writes through Supabase with the user's own session instead of calling endpoints on the API. The policies written in Phase 1 already say who may touch what, so every CRUD screen needs no endpoint, no extra authorization code and no second copy of the rules. The cost is that panel logic lives in Server Actions next to the pages rather than in the core; that is acceptable for plain CRUD. Anything with a side effect outside the database (sending on WhatsApp) still goes through the API and the core.

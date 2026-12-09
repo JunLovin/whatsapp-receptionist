@@ -20,6 +20,11 @@ export function loadConfig(env = process.env) {
         }
       : null;
 
+  const supabase =
+    env.SUPABASE_URL && env.SUPABASE_SECRET_KEY
+      ? { url: env.SUPABASE_URL, secretKey: env.SUPABASE_SECRET_KEY }
+      : null;
+
   return {
     port: Number(env.PORT ?? 3001),
     databaseUrl,
@@ -27,5 +32,6 @@ export function loadConfig(env = process.env) {
     demoTenantId: env.DEMO_TENANT_ID ?? DEMO_CLINIC_ID,
     demoDailyMessageLimit: dailyMessageLimit,
     whatsapp,
+    supabase,
   };
 }

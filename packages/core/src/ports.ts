@@ -31,8 +31,16 @@ export interface Appointments {
   cancel(owner: AppointmentOwner, appointmentId: string): Promise<void>;
 }
 
+export interface ConversationContact {
+  conversation: Conversation;
+  phone: string;
+  windowOpen: boolean;
+}
+
 export interface Conversations {
   open(tenantId: string, phone: string): Promise<Conversation>;
+  find(tenantId: string, conversationId: string): Promise<ConversationContact | null>;
+  takeOver(conversation: Conversation): Promise<void>;
   recentMessages(conversation: Conversation, limit: number): Promise<StoredMessage[]>;
   addMessage(conversation: Conversation, message: NewMessage): Promise<boolean>;
   setContactName(conversation: Conversation, name: string): Promise<void>;

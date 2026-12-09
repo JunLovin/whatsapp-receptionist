@@ -92,7 +92,10 @@ export const toolDefinitions = [
     description:
       'Pass the conversation to the team. The bot stops replying until a person hands it back.',
     inputSchema: schema({
-      reason: { type: 'string', description: 'Short reason, for the team.' },
+      reason: {
+        type: 'string',
+        description: 'Short reason in Spanish, shown to the team in the panel.',
+      },
     }),
   },
 ] as const satisfies readonly ToolDefinition[];

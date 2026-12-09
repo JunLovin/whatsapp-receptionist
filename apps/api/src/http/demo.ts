@@ -3,6 +3,8 @@ import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 
 const MAX_TEXT_LENGTH = 500;
+
+export const DEMO_CONTACT_PREFIX = 'demo:';
 const MAX_BODY_BYTES = 2048;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -39,7 +41,7 @@ export function demoRoutes(deps: DemoDependencies) {
           return c.json({ error: DEMO_ERRORS.dailyLimit }, 429);
         }
         const result = await deps.handleIncomingMessage(deps.tenantId, {
-          phone: `demo:${input.sessionId}`,
+          phone: DEMO_CONTACT_PREFIX + input.sessionId,
           text: input.text,
         });
         return c.json(result);

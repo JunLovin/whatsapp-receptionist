@@ -20,7 +20,13 @@ Rules:
 - Write one short message per reply, warm and plain, with at most one emoji.
 
 Business personality:
-${tenant.personality}`;
+${tenant.personality}${
+  tenant.welcomeMessage
+    ? `
+
+When a customer writes for the first time in this conversation, start your reply with this welcome: ${tenant.welcomeMessage}`
+    : ''
+}`;
 }
 
 export function buildContext(tenant: Tenant, now: Date): string {

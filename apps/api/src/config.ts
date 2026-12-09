@@ -9,11 +9,23 @@ export function loadConfig(env = process.env) {
     throw new Error('DEMO_DAILY_MESSAGE_LIMIT must be a whole number.');
   }
 
+  const { WHATSAPP_ACCESS_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN } = env;
+  const whatsapp =
+    WHATSAPP_ACCESS_TOKEN && WHATSAPP_APP_SECRET && WHATSAPP_VERIFY_TOKEN
+      ? {
+          accessToken: WHATSAPP_ACCESS_TOKEN,
+          appSecret: WHATSAPP_APP_SECRET,
+          verifyToken: WHATSAPP_VERIFY_TOKEN,
+          graphVersion: env.WHATSAPP_GRAPH_VERSION ?? 'v27.0',
+        }
+      : null;
+
   return {
     port: Number(env.PORT ?? 3001),
     databaseUrl,
     webOrigin: env.WEB_ORIGIN ?? 'http://localhost:3000',
     demoTenantId: env.DEMO_TENANT_ID ?? DEMO_CLINIC_ID,
     demoDailyMessageLimit: dailyMessageLimit,
+    whatsapp,
   };
 }

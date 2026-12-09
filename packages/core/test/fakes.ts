@@ -3,9 +3,7 @@ import {
   type Conversation,
   NotFoundError,
   SlotUnavailableError,
-  type StoredMessage,
   type Tenant,
-  type TokenUsage,
 } from '../src/domain.ts';
 import type {
   AppointmentOwner,
@@ -16,6 +14,7 @@ import type {
   ModelBlock,
   ModelRequest,
   ModelTurn,
+  NewMessage,
 } from '../src/ports.ts';
 
 export const TENANT: Tenant = {
@@ -88,7 +87,8 @@ export function fakeAppointments(openSlots: string[]) {
 
 export function fakeConversations() {
   const conversations = new Map<string, Conversation>();
-  const messages = new Map<string, (StoredMessage & Partial<TokenUsage>)[]>();
+  const messages = new Map<string, NewMessage[]>();
+  const externalIds = new Set<string>();
   const names = new Map<string, string>();
   const handoffs: string[] = [];
 
@@ -108,7 +108,12 @@ export function fakeConversations() {
     recentMessages: async (conversation, limit) =>
       (messages.get(conversation.id) ?? []).slice(-limit),
     addMessage: async (conversation, message) => {
+      if (message.externalId) {
+        if (externalIds.has(message.externalId)) return false;
+        externalIds.add(message.externalId);
+      }
       messages.set(conversation.id, [...(messages.get(conversation.id) ?? []), message]);
+      return true;
     },
     setContactName: async (conversation, name) => {
       names.set(conversation.contactId, name);

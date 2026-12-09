@@ -1,8 +1,15 @@
 import type { Business, KnowledgeItem, OpeningHours, Service, Tenant } from '@receptionist/core';
 import { type Sql, toDomainError } from './database.ts';
 
-export function postgresBusiness(sql: Sql): Business {
+export function postgresBusiness(sql: Sql) {
   return {
+    async tenantIdByPhoneNumberId(phoneNumberId: string): Promise<string | null> {
+      const [tenant] = await sql<{ id: string }[]>`
+        select id from public.tenants where whatsapp_phone_number_id = ${phoneNumberId} and active
+      `;
+      return tenant?.id ?? null;
+    },
+
     async tenant(tenantId) {
       const [tenant] = await sql<Tenant[]>`
         select id, name, time_zone, ai_model as model, personality_prompt as personality
@@ -32,5 +39,5 @@ export function postgresBusiness(sql: Sql): Business {
       ]).catch(toDomainError);
       return { matches: [...matches], services: [...services], openingHours: [...openingHours] };
     },
-  };
+  } satisfies Business & Record<string, unknown>;
 }

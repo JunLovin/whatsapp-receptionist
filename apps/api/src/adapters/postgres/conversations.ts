@@ -42,18 +42,34 @@ export function postgresConversations(sql: Sql): Conversations {
     },
 
     async addMessage(conversation, message) {
-      await sql.begin(async (tx) => {
-        await tx`
-          insert into public.messages
-            (tenant_id, conversation_id, author, body, input_tokens, output_tokens)
+      return sql.begin(async (tx) => {
+        const inserted = await tx`
+          insert into public.messages (
+            tenant_id, conversation_id, author, body, wa_message_id, category,
+            input_tokens, output_tokens
+          )
           values (
             ${conversation.tenantId}, ${conversation.id}, ${message.author}, ${message.body},
+            ${message.externalId ?? null}, ${message.category ?? null},
             ${message.inputTokens ?? null}, ${message.outputTokens ?? null}
           )
+          on conflict (wa_message_id) do nothing
+          returning id
         `;
+        if (inserted.count === 0) return false;
+
+        const fromContact = message.author === 'contact';
         await tx`
-          update public.conversations set last_activity_at = now() where id = ${conversation.id}
+          update public.conversations
+          set
+            last_activity_at = now(),
+            window_expires_at = case
+              when ${fromContact} then now() + interval '24 hours'
+              else window_expires_at
+            end
+          where id = ${conversation.id}
         `;
+        return true;
       });
     },
 

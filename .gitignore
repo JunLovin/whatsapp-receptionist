@@ -18,6 +18,3 @@ next-env.d.ts
 .vercel/
 .idea/
 .vscode/
-
-supabase/.branches/
-supabase/.temp/

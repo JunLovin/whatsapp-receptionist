@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** early development. Phases 0 and 1 of 7 are done: tooling and the multi-tenant data layer. See the [roadmap](ROADMAP.md).
+> **Status:** early development. Phases 0 to 2 of 7 are done: tooling, the multi-tenant data layer and the agent. See the [roadmap](ROADMAP.md).
 
 ## What it does
 
@@ -67,20 +67,23 @@ pnpm dev
 
 `pnpm db:start` applies the migrations and loads the demo clinic, _Clínica Dental Sonríe_. Stop the local database with `pnpm db:stop`.
 
+The agent calls the Claude API. To run it against the real model, set `ANTHROPIC_API_KEY` in `apps/api/.env` (or sign in with `ant auth login`). Tests use a mocked model and need no key.
+
 ## Scripts
 
-| Command          | Description                                            |
-| ---------------- | ------------------------------------------------------ |
-| `pnpm dev`       | Run the API and the web app in watch mode              |
-| `pnpm build`     | Build every workspace                                  |
-| `pnpm lint`      | Lint and check formatting with Biome                   |
-| `pnpm format`    | Fix formatting and import order                        |
-| `pnpm typecheck` | Type-check every workspace                             |
-| `pnpm test`      | Run the test suite with Vitest                         |
-| `pnpm test:db`   | Run the database tests (pgTAP) against the local stack |
-| `pnpm db:start`  | Start the local Supabase stack (Docker)                |
-| `pnpm db:stop`   | Stop the local Supabase stack                          |
-| `pnpm db:reset`  | Recreate the local database from migrations and seed   |
+| Command          | Description                                             |
+| ---------------- | ------------------------------------------------------- |
+| `pnpm dev`       | Run the API and the web app in watch mode               |
+| `pnpm build`     | Build every workspace                                   |
+| `pnpm lint`      | Lint and check formatting with Biome                    |
+| `pnpm format`    | Fix formatting and import order                         |
+| `pnpm typecheck` | Type-check every workspace                              |
+| `pnpm test`      | Run the unit tests with Vitest                          |
+| `pnpm test:db`   | Run the pgTAP and adapter tests against the local stack |
+| `pnpm eval`      | Run sample conversations against the real Claude model  |
+| `pnpm db:start`  | Start the local Supabase stack (Docker)                 |
+| `pnpm db:stop`   | Stop the local Supabase stack                           |
+| `pnpm db:reset`  | Recreate the local database from migrations and seed    |
 
 ## Project structure
 
@@ -89,7 +92,7 @@ apps/
   api/          Hono server: webhook, simulator endpoint, adapters, composition root
   web/          Next.js: admin panel and public demo
 packages/
-  core/         Domain, use cases, ports and the agent (from Phase 2)
+  core/         Domain, use cases, ports and the agent
 supabase/
   migrations/   Schema, constraints and RLS policies
   tests/        pgTAP tests: tenant isolation and database guarantees

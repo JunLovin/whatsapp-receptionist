@@ -77,9 +77,16 @@ docs: document tenant onboarding
 
 ## Tests
 
-- Vitest, with test files next to the code they cover: `booking.ts` → `booking.test.ts`.
+- Vitest, with test files next to the code they cover (`booking.ts` → `booking.test.ts`), or in the package's `test/` folder for use-case scenarios.
+- Tests that need the local database end in `.db.test.ts` and run with `pnpm test:db`.
 - Every change to logic comes with tests. Fix a bug by first writing the test that reproduces it.
 - Unit tests make no network calls: the language model and external APIs are replaced by fakes through their ports.
+
+## Adding an agent tool
+
+1. Define it in `packages/core/src/agent/tools.ts`: a name, a description and a strict schema, plus its handler. Handlers act on the conversation's tenant and contact, never on ids for those taken from the model.
+2. If it needs data, add a method to a port in `packages/core/src/ports.ts` and implement it in the Postgres adapter.
+3. Cover it with a sample conversation in `packages/core/test`, and with a scenario in `apps/api/eval` if it changes how the model should behave.
 
 ## Database changes
 

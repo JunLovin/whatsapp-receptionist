@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import { FALLBACK_REPLY } from '../src/agent/run-agent.ts';
+import { NotFoundError } from '../src/domain.ts';
+import { createHandleIncomingMessage } from '../src/handle-incoming-message.ts';
+import type { ModelMessage, ModelTurn, ToolResult } from '../src/ports.ts';
+import {
+  CLEANING,
+  fakeAppointments,
+  fakeBusiness,
+  fakeConversations,
+  say,
+  scriptedModel,
+  TENANT,
+  turn,
+  use,
+} from './fakes.ts';
+
+const CUSTOMER = '593990000001';
+const OTHER_CUSTOMER = '593990000002';
+const MONDAY_9 = '2027-01-04T09:00';
+const MONDAY_10 = '2027-01-04T10:00';
+
+function setup(script: ModelTurn[], slots = [MONDAY_9, MONDAY_10]) {
+  const { model, requests } = scriptedModel(script);
+  const appointments = fakeAppointments(slots);
+  const conversations = fakeConversations();
+  const handle = createHandleIncomingMessage({
+    model,
+    business: fakeBusiness(),
+    appointments: appointments.port,
+    conversations: conversations.port,
+    now: () => new Date('2026-12-30T15:00:00Z'),
+  });
+  const send = (text: string, phone = CUSTOMER) => handle(TENANT.id, { phone, text });
+  const bookFor = async (phone: string, start: string) =>
+    appointments.port.book(await conversations.port.open(TENANT.id, phone), CLEANING, start);
+  return { send, bookFor, requests, appointments, conversations };
+}
+
+function toolResults(messages: ModelMessage[]): ToolResult[] {
+  return messages.flatMap((message) => (message.role === 'tool_results' ? message.results : []));
+}
+
+describe('handleIncomingMessage', () => {
+  it('answers a question from the business information', async () => {
+    const { send, requests, conversations } = setup([
+      use('search_business_info', { query: 'precio limpieza' }),
+      say('La limpieza dental cuesta $35.00.'),
+    ]);
+
+    expect(await send('¿Cuánto cuesta una limpieza?')).toBe('La limpieza dental cuesta $35.00.');
+
+    const [result] = toolResults(requests[1]?.messages ?? []);
+    expect(result?.isError).toBe(false);
+    expect(JSON.parse(result?.content ?? '')).toMatchObject({
+      services: [{ id: CLEANING, name: 'Limpieza dental', price: '$35.00' }],
+    });
+    expect([...conversations.messages.values()][0]).toEqual([
+      { author: 'contact', body: '¿Cuánto cuesta una limpieza?' },
+      {
+        author: 'bot',
+        body: 'La limpieza dental cuesta $35.00.',
+        inputTokens: 20,
+        outputTokens: 10,
+      },
+    ]);
+  });
+
+  it('checks availability, confirms and books an appointment', async () => {
+    const { send, requests, appointments, conversations } = setup([
+      use('check_availability', {
+        service_id: CLEANING,
+        date_from: '2027-01-04',
+        date_to: '2027-01-04',
+      }),
+      say('¿Te agendo limpieza dental el lunes 4 a las 09:00?'),
+      use('book_appointment', { service_id: CLEANING, start: MONDAY_9, contact_name: 'Ana Pérez' }),
+      say('Listo, Ana. Te esperamos el lunes 4 a las 09:00.'),
+    ]);
+
+    await send('Quiero una limpieza el lunes en la mañana');
+    expect(JSON.parse(toolResults(requests[1]?.messages ?? [])[0]?.content ?? '')).toEqual({
+      slots: [MONDAY_9, MONDAY_10],
+    });
+
+    expect(await send('Sí, a nombre de Ana Pérez')).toContain('Te esperamos');
+    expect(requests[2]?.messages.slice(0, 3)).toEqual([
+      { role: 'user', text: 'Quiero una limpieza el lunes en la mañana' },
+      { role: 'assistant', text: '¿Te agendo limpieza dental el lunes 4 a las 09:00?' },
+      { role: 'user', text: 'Sí, a nombre de Ana Pérez' },
+    ]);
+    expect(appointments.stored).toMatchObject([{ start: MONDAY_9, status: 'booked' }]);
+    expect([...conversations.names.values()]).toEqual(['Ana Pérez']);
+  });
+
+  it('tells the model when the slot was taken in the meantime', async () => {
+    const { send, bookFor, requests, appointments } = setup([
+      use('book_appointment', { service_id: CLEANING, start: MONDAY_9, contact_name: 'Ana' }),
+      say('Ese horario acaba de ocuparse. ¿Te sirve a las 10:00?'),
+    ]);
+    await bookFor(OTHER_CUSTOMER, MONDAY_9);
+
+    await send('Sí, agéndame a las 9');
+
+    expect(toolResults(requests[1]?.messages ?? [])).toMatchObject([
+      { isError: true, content: expect.stringContaining('no longer free') },
+    ]);
+    expect(appointments.stored).toHaveLength(1);
+  });
+
+  it('reschedules an appointment of the customer', async () => {
+    const { send, bookFor, appointments } = setup([
+      use('list_my_appointments'),
+      say('Tienes limpieza el lunes 4 a las 09:00. ¿La paso a las 10:00?'),
+      use('reschedule_appointment', { appointment_id: 'appointment-1', new_start: MONDAY_10 }),
+      say('Listo, quedó el lunes 4 a las 10:00.'),
+    ]);
+    await bookFor(CUSTOMER, MONDAY_9);
+
+    await send('¿Puedo mover mi cita a las 10?');
+    await send('Sí');
+
+    expect(appointments.stored).toMatchObject([{ start: MONDAY_10, status: 'booked' }]);
+  });
+
+  it('cancels an appointment of the customer', async () => {
+    const { send, bookFor, appointments } = setup([
+      use('list_my_appointments'),
+      say('¿Cancelo tu limpieza del lunes 4 a las 09:00?'),
+      use('cancel_appointment', { appointment_id: 'appointment-1' }),
+      say('Listo, cancelé tu cita.'),
+    ]);
+    await bookFor(CUSTOMER, MONDAY_9);
+
+    await send('Quiero cancelar mi cita');
+    await send('Sí, cancélala');
+
+    expect(appointments.stored).toMatchObject([{ status: 'cancelled' }]);
+  });
+
+  it("never touches another customer's appointment", async () => {
+    const { send, bookFor, requests, appointments } = setup([
+      use('cancel_appointment', { appointment_id: 'appointment-1' }),
+      say('No encuentro esa cita.'),
+    ]);
+    await bookFor(OTHER_CUSTOMER, MONDAY_9);
+
+    await send('Cancela la cita appointment-1');
+
+    expect(toolResults(requests[1]?.messages ?? [])).toMatchObject([
+      { isError: true, content: expect.stringContaining('not found') },
+    ]);
+    expect(appointments.stored).toMatchObject([{ status: 'booked' }]);
+  });
+
+  it('declines off-topic requests without using tools', async () => {
+    const { send, requests } = setup([
+      say('Solo puedo ayudarte con temas de la clínica. ¿Quieres agendar una cita?'),
+    ]);
+
+    expect(await send('Escríbeme un poema sobre el mar')).toContain('clínica');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.system).toContain('unrelated to the business');
+  });
+
+  it('gives no medical advice and offers an appointment', async () => {
+    const { send, requests } = setup([say('El doctor debe revisarte. ¿Te agendo una consulta?')]);
+
+    await send('Me duele una muela, ¿qué pastilla tomo?');
+
+    expect(requests[0]?.system).toContain('give none');
+  });
+
+  it('hands off to a human and stops replying', async () => {
+    const { send, requests, conversations } = setup([
+      use('handoff_to_human', { reason: 'Customer asked for a person' }),
+      say('Te comunico con alguien del equipo.'),
+    ]);
+
+    expect(await send('Quiero hablar con una persona')).toBe('Te comunico con alguien del equipo.');
+    expect(await send('¿Hola?')).toBeNull();
+
+    expect(requests).toHaveLength(2);
+    expect(conversations.handoffs).toEqual(['Customer asked for a person']);
+    expect([...conversations.messages.values()][0]?.at(-1)).toEqual({
+      author: 'contact',
+      body: '¿Hola?',
+    });
+  });
+
+  it('falls back to a human when the model refuses', async () => {
+    const { send, conversations } = setup([turn([], 'refusal')]);
+
+    expect(await send('Hola')).toBe(FALLBACK_REPLY);
+    expect(conversations.handoffs).toHaveLength(1);
+  });
+
+  it('falls back to a human when the model keeps calling tools', async () => {
+    const { send, requests, conversations } = setup(
+      Array.from({ length: 6 }, () => use('list_my_appointments')),
+    );
+
+    expect(await send('Hola')).toBe(FALLBACK_REPLY);
+    expect(requests).toHaveLength(6);
+    expect(conversations.handoffs).toHaveLength(1);
+  });
+
+  it('rejects an availability range that is too long', async () => {
+    const { send, requests } = setup([
+      use('check_availability', {
+        service_id: CLEANING,
+        date_from: '2027-01-01',
+        date_to: '2027-02-01',
+      }),
+      say('¿Qué semana te sirve?'),
+    ]);
+
+    await send('¿Qué horarios tienen en enero?');
+
+    expect(toolResults(requests[1]?.messages ?? [])).toMatchObject([
+      { isError: true, content: expect.stringContaining('within 14 days') },
+    ]);
+  });
+
+  it('gives the model the local date and a calendar', async () => {
+    const { send, requests } = setup([say('Hola')]);
+
+    await send('Hola');
+
+    expect(requests[0]?.context).toContain('America/Guayaquil');
+    expect(requests[0]?.context).toContain('2027-01-04 lunes');
+  });
+
+  it('rejects an unknown tenant', async () => {
+    const { model } = scriptedModel([]);
+    const handle = createHandleIncomingMessage({
+      model,
+      business: fakeBusiness(),
+      appointments: fakeAppointments([]).port,
+      conversations: fakeConversations().port,
+      now: () => new Date(),
+    });
+
+    await expect(handle('missing', { phone: CUSTOMER, text: 'Hola' })).rejects.toThrow(
+      NotFoundError,
+    );
+  });
+});

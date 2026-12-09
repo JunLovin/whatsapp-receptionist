@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import { NotFoundError, SlotUnavailableError } from '@receptionist/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { postgresAppointments } from './appointments.ts';
+import { postgresBusiness } from './business.ts';
+import { postgresConversations } from './conversations.ts';
+import { connect } from './database.ts';
+
+const sql = connect(
+  process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
+);
+const business = postgresBusiness(sql);
+const appointments = postgresAppointments(sql);
+const conversations = postgresConversations(sql);
+
+const tenantId = randomUUID();
+const serviceId = randomUUID();
+const MONDAY = '2030-01-07';
+
+beforeAll(async () => {
+  await sql`insert into public.tenants (id, name) values (${tenantId}, 'Adapter test clinic')`;
+  await sql`
+    insert into public.services (id, tenant_id, name, duration_minutes, price_cents)
+    values (${serviceId}, ${tenantId}, 'Limpieza dental', 60, 3500)
+  `;
+  await sql`
+    insert into public.availability_rules (tenant_id, weekday, start_time, end_time)
+    values (${tenantId}, 1, '09:00', '11:00')
+  `;
+  await sql`
+    insert into public.knowledge_items (tenant_id, title, content)
+    values (${tenantId}, 'Formas de pago', 'Aceptamos tarjetas y transferencias.')
+  `;
+});
+
+afterAll(async () => {
+  await sql`delete from public.tenants where id = ${tenantId}`;
+  await sql.end();
+});
+
+describe('postgres business', () => {
+  it('loads an active tenant', async () => {
+    expect(await business.tenant(tenantId)).toEqual({
+      id: tenantId,
+      name: 'Adapter test clinic',
+      timeZone: 'America/Guayaquil',
+      model: 'claude-haiku-5-5',
+      personality: '',
+    });
+    expect(await business.tenant(randomUUID())).toBeNull();
+  });
+
+  it('finds knowledge, services and opening hours', async () => {
+    expect(await business.search(tenantId, '¿Puedo pagar con tarjeta?')).toEqual({
+      matches: [{ title: 'Formas de pago', content: 'Aceptamos tarjetas y transferencias.' }],
+      services: [{ id: serviceId, name: 'Limpieza dental', durationMinutes: 60, priceCents: 3500 }],
+      openingHours: [{ weekday: 1, opens: '09:00', closes: '11:00' }],
+    });
+  });
+});
+
+describe('postgres appointments and conversations', () => {
+  it('books, lists, reschedules and cancels for the owning contact only', async () => {
+    const owner = await conversations.open(tenantId, '593990000101');
+    const stranger = await conversations.open(tenantId, '593990000102');
+
+    expect(await appointments.availableSlots(tenantId, serviceId, MONDAY, MONDAY)).toEqual([
+      `${MONDAY}T09:00`,
+      `${MONDAY}T09:30`,
+      `${MONDAY}T10:00`,
+    ]);
+
+    const id = await appointments.book(owner, serviceId, `${MONDAY}T09:30`);
+    await expect(appointments.book(stranger, serviceId, `${MONDAY}T09:00`)).rejects.toThrow(
+      SlotUnavailableError,
+    );
+    expect(await appointments.listUpcoming(owner)).toEqual([
+      { id, service: 'Limpieza dental', start: `${MONDAY}T09:30` },
+    ]);
+    expect(await appointments.listUpcoming(stranger)).toEqual([]);
+
+    await expect(appointments.reschedule(stranger, id, `${MONDAY}T10:00`)).rejects.toThrow(
+      NotFoundError,
+    );
+    await expect(appointments.cancel(stranger, id)).rejects.toThrow(NotFoundError);
+    await expect(appointments.cancel(owner, 'not-a-uuid')).rejects.toThrow(NotFoundError);
+
+    await appointments.reschedule(owner, id, `${MONDAY}T10:00`);
+    expect(await appointments.listUpcoming(owner)).toMatchObject([{ start: `${MONDAY}T10:00` }]);
+
+    await appointments.cancel(owner, id);
+    expect(await appointments.listUpcoming(owner)).toEqual([]);
+  });
+
+  it('keeps one open conversation per contact with its messages in order', async () => {
+    const first = await conversations.open(tenantId, '593990000103');
+    const again = await conversations.open(tenantId, '593990000103');
+    expect(again).toEqual(first);
+    expect(first).toMatchObject({ tenantId, status: 'bot' });
+
+    for (const body of ['uno', 'dos', 'tres']) {
+      await conversations.addMessage(first, { author: 'contact', body });
+    }
+    await conversations.addMessage(first, {
+      author: 'bot',
+      body: 'cuatro',
+      inputTokens: 12,
+      outputTokens: 3,
+    });
+
+    expect(await conversations.recentMessages(first, 2)).toEqual([
+      { author: 'contact', body: 'tres' },
+      { author: 'bot', body: 'cuatro' },
+    ]);
+
+    await conversations.setContactName(first, 'Ana Pérez');
+    await conversations.handOff(first, 'Customer asked for a person');
+
+    expect(await conversations.open(tenantId, '593990000103')).toMatchObject({ status: 'human' });
+    const [contact] = await sql`select name from public.contacts where id = ${first.contactId}`;
+    expect(contact).toEqual({ name: 'Ana Pérez' });
+    const handoffs = await sql`
+      select reason from public.handoffs where conversation_id = ${first.id}
+    `;
+    expect([...handoffs]).toEqual([{ reason: 'Customer asked for a person' }]);
+  });
+});

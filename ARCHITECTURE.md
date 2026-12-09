@@ -49,25 +49,27 @@ Dependencies point inward only. `packages/core` never imports Hono, Supabase, th
 
 ### Workspaces
 
-| Workspace       | Role                                                                    | Status          |
-| --------------- | ----------------------------------------------------------------------- | --------------- |
-| `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Health endpoint |
-| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page    |
-| `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Phase 2         |
-| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS  |
+| Workspace       | Role                                                                    | Status                                        |
+| --------------- | ----------------------------------------------------------------------- | --------------------------------------------- |
+| `apps/api`      | Hono server: inbound HTTP adapters, outbound adapters, composition root | Health endpoint, Claude and Postgres adapters |
+| `apps/web`      | Next.js: admin panel and `/demo` simulator (Spanish UI)                 | Landing page                                  |
+| `packages/core` | Domain, use cases and ports, including the agent's tool-use loop        | Agent and tools                               |
+| `supabase/`     | Local stack config, SQL migrations, RLS policies, seed, pgTAP tests     | Schema and RLS                                |
 
-Planned layout once the core exists **(planned)**:
+Layout:
 
 ```
 packages/core/src/
-  domain/              entities, value objects, domain errors
-  application/
-    ports/             interfaces implemented by adapters
-    use-cases/         one file per use case
+  domain.ts                    entities and domain errors
+  ports.ts                     interfaces the adapters implement
+  handle-incoming-message.ts   the use case every channel calls
+  agent/                       system prompt, tools and the tool-use loop
+packages/core/test/            sample conversations against fakes of every port
 apps/api/src/
-  http/                inbound adapters (Hono routes)
-  adapters/            outbound adapters (postgres, anthropic, whatsapp)
-  main.ts              composition root
+  adapters/                    outbound adapters: anthropic, postgres
+  container.ts                 composition root: wires adapters into the use case
+  main.ts                      HTTP server
+apps/api/eval/                 prompt eval against the real model
 ```
 
 ## Message flow (planned)
@@ -77,10 +79,30 @@ What happens when a customer writes on WhatsApp:
 1. Meta calls `POST /webhooks/whatsapp`. The inbound adapter verifies `X-Hub-Signature-256`, stores the message keyed by its unique `wa_message_id` (a duplicate delivery is a no-op) and answers 200 immediately.
 2. Messages from the same contact are grouped for a few seconds, so three quick messages produce one reply.
 3. The adapter turns the payload into a channel-agnostic message and calls the _handle incoming message_ use case with the tenant resolved from `phone_number_id`.
-4. If the conversation is in `human` status, the use case stops. Otherwise it loads recent history and runs the agent: Claude with tools (`search_business_info`, `check_availability`, `book_appointment`, …), each tool backed by a port.
+4. The use case stores the message. If the conversation is in `human` status, it stops there. Otherwise it loads the last 20 messages and runs the agent (see below).
 5. The reply goes out through the message sender port; the outbound message is stored with its category, estimated cost and token usage.
 
 The simulator follows the same path from step 3 on, through its own inbound route.
+
+## The agent
+
+`runAgent` in `packages/core` is a plain loop: call the model, run the tools it asks for, send the results back, until it answers in text. The model sits behind the `LanguageModel` port, so the core never sees the Anthropic SDK; the adapter passes provider-specific blocks (such as thinking blocks) back unchanged through an opaque `raw` field.
+
+| Tool                     | Does                                                                     |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `search_business_info`   | Full-text search on knowledge items, plus services, prices and hours     |
+| `check_availability`     | Free start times for a service, at most 14 days at a time                |
+| `book_appointment`       | Books a free slot and saves the customer's name                          |
+| `list_my_appointments`   | Upcoming appointments of the customer                                    |
+| `reschedule_appointment` | Moves one of the customer's appointments to a free slot                  |
+| `cancel_appointment`     | Cancels one of the customer's appointments                               |
+| `handoff_to_human`       | Sets the conversation to `human`; the bot stays silent until handed back |
+
+- **Tools act only for the current customer.** The contact comes from the conversation, never from the model's input, so a customer cannot read, move or cancel someone else's appointment by guessing an id.
+- **Failures become answers.** A taken slot, an unknown id or invalid input returns an error result the model can explain to the customer. A refusal, a cut-off answer or more than six model calls in one reply sends a fixed message and hands off to a human.
+- **Rules live in the system prompt** (SPEC §6): only facts from tools, confirm before acting, no medical advice, decline off-topic requests, hand off on request. The tenant's personality is appended.
+- **Dates:** the model gets the local date and time and a 14-day calendar with weekday names, and speaks in local times (`2027-01-04T09:30`). Postgres converts them with the tenant's time zone.
+- **Cost:** the tools and the system prompt form a cached prefix per tenant; the date context follows it. Effort is `low`, which fits short customer-service turns.
 
 ## Data model
 
@@ -105,16 +127,18 @@ The schema lives in [`supabase/migrations`](supabase/migrations) and the demo cl
 - **Money:** prices are integer cents; Meta message costs are `numeric` USD.
 - **Messages** record their `author` (`contact`, `bot`, `human`); the direction follows from it, so it is not stored separately.
 - **Hours and prices have one source:** `availability_rules` and `services`. Knowledge items hold everything else, so the two never disagree.
+- **Agent functions** live in the `private` schema, which the Data API does not expose, and only the API's database connection can run them: `search_knowledge` (Spanish full-text search, accent-insensitive, matching word prefixes), `available_slots`, `book_appointment` and `reschedule_appointment`.
 
 ### Guarantees enforced by the database
 
-| Guarantee                         | Mechanism                                                                                        |
-| --------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Tenants are isolated              | Row Level Security on every table; composite foreign keys keep every reference inside one tenant |
-| No double booking                 | Exclusion constraint on `(tenant_id, tstzrange(starts_at, ends_at))` for booked appointments     |
-| Webhook retries are harmless      | `messages.wa_message_id` is unique                                                               |
-| One open conversation per contact | Partial unique index on `conversations (contact_id) where status <> 'closed'`                    |
-| Right to erasure (LOPDP)          | Deleting a contact cascades to their conversations, messages, handoffs and appointments          |
+| Guarantee                         | Mechanism                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Tenants are isolated              | Row Level Security on every table; composite foreign keys keep every reference inside one tenant  |
+| No double booking                 | Exclusion constraint on `(tenant_id, tstzrange(starts_at, ends_at))` for booked appointments      |
+| Webhook retries are harmless      | `messages.wa_message_id` is unique                                                                |
+| One open conversation per contact | Partial unique index on `conversations (contact_id) where status <> 'closed'`                     |
+| Right to erasure (LOPDP)          | Deleting a contact cascades to their conversations, messages, handoffs and appointments           |
+| Only offered slots can be booked  | `book_appointment` and `reschedule_appointment` accept a time only if `available_slots` offers it |
 
 Each guarantee has a pgTAP test in [`supabase/tests`](supabase/tests), and each test is checked to fail when its guarantee is removed.
 
@@ -136,7 +160,7 @@ Each guarantee has a pgTAP test in [`supabase/tests`](supabase/tests), and each 
 | Double booking                  | Enforced by the database (exclusion constraint on the time range per tenant), not only by application checks |
 | Outbound failures               | Retries with exponential backoff on 5xx and rate-limit responses                                             |
 | 24-hour window                  | Free-form replies only inside the window; approved templates outside it                                      |
-| Off-topic and medical questions | System prompt rules plus tests with sample conversations                                                     |
+| Off-topic and medical questions | System prompt rules, sample-conversation tests, and `pnpm eval` against the real model                       |
 
 ## Decision log
 
@@ -160,7 +184,7 @@ Node 24 runs `.ts` files by stripping types, so the API has no build step and no
 
 ### 5. Supabase SQL migrations instead of Drizzle
 
-The spec asked for one or the other. The schema's most important parts are SQL-native: RLS policies, an exclusion constraint against double booking, full-text search indexes and Postgres functions. Supabase migrations express them directly, run on the same CLI that powers local development, and `supabase gen types` produces TypeScript types from the real schema. Drizzle would add a second source of truth for the schema without removing the need for raw SQL. The data-access client used inside the Postgres adapters is chosen in Phase 2, where the repositories are written.
+The spec asked for one or the other. The schema's most important parts are SQL-native: RLS policies, an exclusion constraint against double booking, full-text search indexes and Postgres functions. Supabase migrations express them directly, run on the same CLI that powers local development, and `supabase gen types` produces TypeScript types from the real schema. Drizzle would add a second source of truth for the schema without removing the need for raw SQL. Inside the adapters, queries go through [postgres.js](https://github.com/porsager/postgres) over a direct connection: it supports transactions and calls to functions in the unexposed `private` schema, which supabase-js does not. Rows are mapped by hand; with about ten row shapes, generated types would add a codegen step for little gain.
 
 ### 6. Vitest for tests
 
@@ -181,3 +205,11 @@ RLS policies and constraints are database behavior, so they are tested in the da
 ### 10. One agenda per business
 
 The MVP targets businesses with a single bookable agenda (one dentist, one chair), so overlapping appointments are blocked per tenant. Businesses with several staff members or chairs need a resources table and an overlap rule per resource; that is on the [roadmap](ROADMAP.md).
+
+### 11. Availability computed in Postgres
+
+Free slots come from `private.available_slots`: weekly rules, exceptions and booked appointments combined in one query, with time zone conversion done by Postgres. That keeps the core free of a date library, handles daylight saving time for any tenant, and lets booking reuse the same function, so a time that is not offered cannot be booked even if the model invents it. Slots start on a 30-minute grid.
+
+### 12. Manual tool loop behind a `LanguageModel` port
+
+The SDK's tool runner would tie the core to the Anthropic SDK. A short loop behind a small port keeps the core provider-free, lets tests script the model turn by turn, and gives full control over the call cap, error results and fallbacks. Whether the prompt actually makes Claude behave is checked separately by `pnpm eval`, against the real model.

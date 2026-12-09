@@ -1,0 +1,17 @@
+{
+  "name": "@receptionist/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/main.ts",
+    "start": "node src/main.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4"
+  }
+}

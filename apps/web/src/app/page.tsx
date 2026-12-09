@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-4 px-6">
@@ -6,6 +8,12 @@ export default function Home() {
         Responde preguntas frecuentes, agenda y reprograma citas, y pasa la conversación a una
         persona cuando hace falta. Disponible las 24 horas.
       </p>
+      <Link
+        href="/demo"
+        className="self-start rounded-full bg-emerald-700 px-5 py-2.5 font-medium text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+      >
+        Probar la demo
+      </Link>
     </main>
   );
 }

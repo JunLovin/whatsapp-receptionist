@@ -141,4 +141,47 @@ describe('postgres appointments and conversations', () => {
 
     expect(await usage.contactMessagesToday(tenantId)).toBe(before + 2);
   });
+
+  it('stores a WhatsApp message once and renews the 24-hour window', async () => {
+    const conversation = await conversations.open(tenantId, '593990000105');
+    const externalId = `wamid.${randomUUID()}`;
+
+    expect(
+      await conversations.addMessage(conversation, { author: 'contact', body: 'Hola', externalId }),
+    ).toBe(true);
+    expect(
+      await conversations.addMessage(conversation, { author: 'contact', body: 'Hola', externalId }),
+    ).toBe(false);
+    await conversations.addMessage(conversation, {
+      author: 'bot',
+      body: '¡Hola!',
+      category: 'service',
+    });
+
+    const messages = await sql`
+      select author, category from public.messages where conversation_id = ${conversation.id}
+      order by created_at
+    `;
+    expect([...messages]).toEqual([
+      { author: 'contact', category: null },
+      { author: 'bot', category: 'service' },
+    ]);
+    const [window] = await sql<{ hours: number }[]>`
+      select extract(epoch from window_expires_at - now()) / 3600 as hours
+      from public.conversations where id = ${conversation.id}
+    `;
+    expect(Number(window?.hours)).toBeCloseTo(24, 1);
+  });
+});
+
+describe('postgres tenant lookup', () => {
+  it('finds a tenant by its WhatsApp phone number id', async () => {
+    const phoneNumberId = randomUUID();
+    await sql`
+      update public.tenants set whatsapp_phone_number_id = ${phoneNumberId} where id = ${tenantId}
+    `;
+
+    expect(await business.tenantIdByPhoneNumberId(phoneNumberId)).toBe(tenantId);
+    expect(await business.tenantIdByPhoneNumberId('unknown')).toBeNull();
+  });
 });

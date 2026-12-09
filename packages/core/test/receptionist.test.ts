@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FALLBACK_REPLY } from '../src/agent/run-agent.ts';
 import { NotFoundError } from '../src/domain.ts';
-import { createHandleIncomingMessage } from '../src/handle-incoming-message.ts';
 import type { ModelMessage, ModelTurn, ToolResult } from '../src/ports.ts';
+import { createReceptionist } from '../src/receptionist.ts';
 import {
   CLEANING,
   fakeAppointments,
@@ -24,17 +24,18 @@ function setup(script: ModelTurn[], slots = [MONDAY_9, MONDAY_10]) {
   const { model, requests } = scriptedModel(script);
   const appointments = fakeAppointments(slots);
   const conversations = fakeConversations();
-  const handle = createHandleIncomingMessage({
+  const receptionist = createReceptionist({
     model,
     business: fakeBusiness(),
     appointments: appointments.port,
     conversations: conversations.port,
     now: () => new Date('2026-12-30T15:00:00Z'),
   });
-  const send = (text: string, phone = CUSTOMER) => handle(TENANT.id, { phone, text });
+  const send = (text: string, phone = CUSTOMER) =>
+    receptionist.handleIncomingMessage(TENANT.id, { phone, text });
   const bookFor = async (phone: string, start: string) =>
     appointments.port.book(await conversations.port.open(TENANT.id, phone), CLEANING, start);
-  return { send, bookFor, requests, appointments, conversations };
+  return { receptionist, send, bookFor, requests, appointments, conversations };
 }
 
 function toolResults(messages: ModelMessage[]): ToolResult[] {
@@ -239,7 +240,7 @@ describe('handleIncomingMessage', () => {
 
   it('rejects an unknown tenant', async () => {
     const { model } = scriptedModel([]);
-    const handle = createHandleIncomingMessage({
+    const { handleIncomingMessage } = createReceptionist({
       model,
       business: fakeBusiness(),
       appointments: fakeAppointments([]).port,
@@ -247,8 +248,59 @@ describe('handleIncomingMessage', () => {
       now: () => new Date(),
     });
 
-    await expect(handle('missing', { phone: CUSTOMER, text: 'Hola' })).rejects.toThrow(
-      NotFoundError,
-    );
+    await expect(
+      handleIncomingMessage('missing', { phone: CUSTOMER, text: 'Hola' }),
+    ).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe('recordIncomingMessage and replyToContact', () => {
+  it('ignores a message it already recorded', async () => {
+    const { receptionist, conversations } = setup([]);
+    const message = { phone: CUSTOMER, text: 'Hola', externalId: 'wamid.1' };
+
+    expect(await receptionist.recordIncomingMessage(TENANT.id, message)).toEqual({
+      recorded: true,
+    });
+    expect(await receptionist.recordIncomingMessage(TENANT.id, message)).toEqual({
+      recorded: false,
+    });
+    expect([...conversations.messages.values()][0]).toHaveLength(1);
+  });
+
+  it('answers a burst of messages with one reply that sees all of them', async () => {
+    const { receptionist, requests, conversations } = setup([say('¡Hola! Claro, te ayudo.')]);
+    for (const [index, text] of ['Hola', 'Quiero una cita', 'Para limpieza'].entries()) {
+      await receptionist.recordIncomingMessage(TENANT.id, {
+        phone: CUSTOMER,
+        text,
+        externalId: `wamid.${index}`,
+      });
+    }
+
+    const result = await receptionist.replyToContact(TENANT.id, CUSTOMER, { category: 'service' });
+
+    expect(result).toEqual({ reply: '¡Hola! Claro, te ayudo.', handedOff: false });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.messages).toEqual([
+      { role: 'user', text: 'Hola' },
+      { role: 'user', text: 'Quiero una cita' },
+      { role: 'user', text: 'Para limpieza' },
+    ]);
+    expect([...conversations.messages.values()][0]?.at(-1)).toMatchObject({
+      author: 'bot',
+      category: 'service',
+    });
+  });
+
+  it('does not reply twice when nothing new arrived', async () => {
+    const { receptionist, requests } = setup([say('Hola')]);
+    await receptionist.recordIncomingMessage(TENANT.id, { phone: CUSTOMER, text: 'Hola' });
+
+    await receptionist.replyToContact(TENANT.id, CUSTOMER);
+    const second = await receptionist.replyToContact(TENANT.id, CUSTOMER);
+
+    expect(second).toEqual({ reply: null, handedOff: false });
+    expect(requests).toHaveLength(1);
   });
 });

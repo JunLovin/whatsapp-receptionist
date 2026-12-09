@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** early development. Phases 0 to 3 of 7 are done: tooling, the multi-tenant data layer, the agent and the web demo. See the [roadmap](ROADMAP.md).
+> **Status:** early development. Phases 0 to 4 of 7 are done: tooling, the multi-tenant data layer, the agent, the web demo and the WhatsApp channel. See the [roadmap](ROADMAP.md).
 
 ## What it does
 
@@ -77,21 +77,38 @@ The agent calls the Claude API. To run it against the real model, set `ANTHROPIC
 
 The demo is rate limited per IP (10 messages a minute, 60 a day) and capped at `DEMO_DAILY_MESSAGE_LIMIT` customer messages a day overall.
 
+### Connect WhatsApp
+
+The API answers on WhatsApp through Meta's official Cloud API. Meta's test number is free and is enough to try it.
+
+1. In [Meta for Developers](https://developers.facebook.com/apps), create an app of type _Business_ and add the **WhatsApp** product. Its _API Setup_ page gives you a test number, its **phone number ID** and a temporary access token. Add your own phone as an allowed recipient there.
+2. In `apps/api/.env`, set:
+   - `WHATSAPP_ACCESS_TOKEN`: the access token;
+   - `WHATSAPP_APP_SECRET`: _App settings → Basic → App secret_;
+   - `WHATSAPP_VERIFY_TOKEN`: any random string you choose.
+3. Link the number to the demo clinic: `pnpm whatsapp:link <phone_number_id>`.
+4. Start the API (`pnpm dev`) and expose it over HTTPS, for example with `cloudflared tunnel --url http://localhost:3001`.
+5. In _WhatsApp → Configuration_, set the callback URL to `https://<your-tunnel>/webhooks/whatsapp` with your verify token, and subscribe to the `messages` field.
+6. Send a message to the test number from your phone.
+
+Without the three `WHATSAPP_*` variables the WhatsApp routes stay off and the rest of the API works as before.
+
 ## Scripts
 
-| Command          | Description                                             |
-| ---------------- | ------------------------------------------------------- |
-| `pnpm dev`       | Run the API and the web app in watch mode               |
-| `pnpm build`     | Build every workspace                                   |
-| `pnpm lint`      | Lint and check formatting with Biome                    |
-| `pnpm format`    | Fix formatting and import order                         |
-| `pnpm typecheck` | Type-check every workspace                              |
-| `pnpm test`      | Run the unit tests with Vitest                          |
-| `pnpm test:db`   | Run the pgTAP and adapter tests against the local stack |
-| `pnpm eval`      | Run sample conversations against the real Claude model  |
-| `pnpm db:start`  | Start the local Supabase stack (Docker)                 |
-| `pnpm db:stop`   | Stop the local Supabase stack                           |
-| `pnpm db:reset`  | Recreate the local database from migrations and seed    |
+| Command                   | Description                                             |
+| ------------------------- | ------------------------------------------------------- |
+| `pnpm dev`                | Run the API and the web app in watch mode               |
+| `pnpm build`              | Build every workspace                                   |
+| `pnpm lint`               | Lint and check formatting with Biome                    |
+| `pnpm format`             | Fix formatting and import order                         |
+| `pnpm typecheck`          | Type-check every workspace                              |
+| `pnpm test`               | Run the unit tests with Vitest                          |
+| `pnpm test:db`            | Run the pgTAP and adapter tests against the local stack |
+| `pnpm eval`               | Run sample conversations against the real Claude model  |
+| `pnpm whatsapp:link <id>` | Link a WhatsApp phone number ID to the demo clinic      |
+| `pnpm db:start`           | Start the local Supabase stack (Docker)                 |
+| `pnpm db:stop`            | Stop the local Supabase stack                           |
+| `pnpm db:reset`           | Recreate the local database from migrations and seed    |
 
 ## Project structure
 

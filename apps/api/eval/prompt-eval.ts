@@ -1,6 +1,6 @@
 import type { LanguageModel } from '@receptionist/core';
 import { anthropicLanguageModel } from '../src/adapters/anthropic-language-model.ts';
-import { createReceptionist } from '../src/container.ts';
+import { createContainer } from '../src/container.ts';
 
 const DEMO_TENANT = '00000000-0000-4000-8000-000000000001';
 const NEXT_MONDAY = `date_trunc('week', now() at time zone 'America/Guayaquil') + interval '7 days'`;
@@ -27,7 +27,11 @@ const recording = (model: LanguageModel): LanguageModel => ({
   },
 });
 
-const { handleIncomingMessage, sql, close } = createReceptionist({
+const {
+  receptionist: { handleIncomingMessage },
+  sql,
+  close,
+} = createContainer({
   databaseUrl:
     process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
   model: recording(anthropicLanguageModel()),

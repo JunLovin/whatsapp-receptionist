@@ -1,0 +1,36 @@
+name: Database
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: database
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: Skip without production secrets
+        if: env.SUPABASE_PROJECT_REF == ''
+        run: echo "::notice::Production database secrets are not set; no migrations were applied."
+      - if: env.SUPABASE_PROJECT_REF != ''
+        uses: actions/checkout@v7
+      - if: env.SUPABASE_PROJECT_REF != ''
+        uses: ./.github/actions/setup
+      - name: Apply migrations
+        if: env.SUPABASE_PROJECT_REF != ''
+        run: >
+          pnpm exec supabase db push
+          --remote="$SUPABASE_PROJECT_REF"
+          --password "$SUPABASE_DB_PASSWORD"
+          --yes

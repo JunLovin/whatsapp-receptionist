@@ -45,3 +45,9 @@ export function localToUtc(date: string, time: string, timeZone: string): Date {
   const offset = Date.parse(`${shown.date}T${shown.time}:00Z`) - asUtc;
   return new Date(asUtc - offset);
 }
+
+export function addMonths(month: string, months: number): string {
+  const [year = 0, index = 1] = month.split('-').map(Number);
+  const date = new Date(Date.UTC(year, index - 1 + months, 1));
+  return date.toISOString().slice(0, 7);
+}

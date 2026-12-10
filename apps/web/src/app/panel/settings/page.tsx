@@ -12,7 +12,9 @@ export default async function SettingsPage() {
   const supabase = await createClient();
   const { data: tenant } = await supabase
     .from('tenants')
-    .select('name, personality_prompt, welcome_message, whatsapp_phone_number_id')
+    .select(
+      'name, personality_prompt, welcome_message, whatsapp_phone_number_id, min_notice_minutes',
+    )
     .eq('id', member.tenant.id)
     .single();
   const isOwner = member.role === 'owner';
@@ -67,6 +69,23 @@ export default async function SettingsPage() {
               rows={2}
               maxLength={500}
               defaultValue={tenant?.welcome_message}
+              className={inputClass}
+            />
+          </Field>
+          <Field
+            label="Anticipación mínima (minutos)"
+            htmlFor="minNotice"
+            hint="El bot no ofrece citas que empiecen antes de este margen. Por ejemplo, 60 = desde dentro de una hora."
+          >
+            <input
+              id="minNotice"
+              name="minNotice"
+              type="number"
+              required
+              min={0}
+              max={10080}
+              step={1}
+              defaultValue={tenant?.min_notice_minutes ?? 60}
               className={inputClass}
             />
           </Field>

@@ -23,7 +23,7 @@ export function postgresJobs(sql: Sql) {
     async claimDueReminders(): Promise<DueReminder[]> {
       const rows = await sql<DueReminder[]>`
         update public.appointments as appointment
-        set reminder_sent_at = now()
+        set reminder_sent_at = now(), reminder_attempts = appointment.reminder_attempts + 1
         from public.contacts as contact, public.services as service, public.tenants as tenant
         where appointment.id in (
             select due.id
@@ -32,6 +32,7 @@ export function postgresJobs(sql: Sql) {
             join public.tenants as due_tenant on due_tenant.id = due.tenant_id
             where due.status = 'booked'
               and due.reminder_sent_at is null
+              and due.reminder_attempts < 3
               and due.starts_at > now()
               and due.starts_at <= now() + interval '24 hours'
               and due.created_at <= due.starts_at - interval '24 hours'
@@ -54,6 +55,10 @@ export function postgresJobs(sql: Sql) {
           appointment.starts_at as "startsAt"
       `;
       return [...rows];
+    },
+
+    async releaseReminder(appointmentId: string): Promise<void> {
+      await sql`update public.appointments set reminder_sent_at = null where id = ${appointmentId}`;
     },
   };
 }

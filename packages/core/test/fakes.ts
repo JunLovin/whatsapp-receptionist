@@ -93,6 +93,7 @@ export function fakeConversations() {
   const closedWindows = new Set<string>();
   const names = new Map<string, string>();
   const handoffs: string[] = [];
+  const undelivered: string[] = [];
 
   const port: Conversations = {
     open: async (tenantId, phone) => {
@@ -128,11 +129,15 @@ export function fakeConversations() {
       (messages.get(conversation.id) ?? []).slice(-limit),
     addMessage: async (conversation, message) => {
       if (message.externalId) {
-        if (externalIds.has(message.externalId)) return false;
+        if (externalIds.has(message.externalId)) return null;
         externalIds.add(message.externalId);
       }
-      messages.set(conversation.id, [...(messages.get(conversation.id) ?? []), message]);
-      return true;
+      const stored = messages.get(conversation.id) ?? [];
+      messages.set(conversation.id, [...stored, message]);
+      return `message-${stored.length}`;
+    },
+    markUndelivered: async (_conversation, messageId) => {
+      undelivered.push(messageId);
     },
     setContactName: async (conversation, name) => {
       names.set(conversation.contactId, name);
@@ -144,7 +149,7 @@ export function fakeConversations() {
       handoffs.push(reason);
     },
   };
-  return { port, messages, names, handoffs, closedWindows };
+  return { port, messages, names, handoffs, closedWindows, undelivered };
 }
 
 export const say = (text: string): ModelTurn => turn([{ type: 'text', text }], 'end_turn');

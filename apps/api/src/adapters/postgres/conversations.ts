@@ -69,7 +69,7 @@ export function postgresConversations(sql: Sql): Conversations {
 
     async addMessage(conversation, message) {
       return sql.begin(async (tx) => {
-        const inserted = await tx`
+        const [inserted] = await tx<{ id: string }[]>`
           insert into public.messages (
             tenant_id, conversation_id, author, body, wa_message_id, category, cost_usd,
             input_tokens, output_tokens, ai_cost_usd
@@ -84,7 +84,7 @@ export function postgresConversations(sql: Sql): Conversations {
           on conflict (wa_message_id) do nothing
           returning id
         `;
-        if (inserted.count === 0) return false;
+        if (!inserted) return null;
 
         const fromContact = message.author === 'contact';
         await tx`
@@ -97,8 +97,16 @@ export function postgresConversations(sql: Sql): Conversations {
             end
           where id = ${conversation.id}
         `;
-        return true;
+        return inserted.id;
       });
+    },
+
+    async markUndelivered(conversation, messageId) {
+      await sql`
+        update public.messages
+        set delivery_failed_at = now(), cost_usd = null
+        where id = ${messageId} and tenant_id = ${conversation.tenantId}
+      `;
     },
 
     async setContactName(conversation, name) {

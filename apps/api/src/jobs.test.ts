@@ -16,6 +16,7 @@ const REMINDER: DueReminder = {
 function setup(due: DueReminder[] = [REMINDER], overrides: Partial<JobDependencies> = {}) {
   const reminders = {
     claimDue: vi.fn(async () => due),
+    release: vi.fn(async () => {}),
     send: vi.fn(async () => {}),
     record: vi.fn(async () => {}),
   };
@@ -64,13 +65,14 @@ describe('runJobs', () => {
     );
   });
 
-  it('does not store a reminder that could not be sent, and goes on with the next', async () => {
+  it('releases a reminder that could not be sent for the next pass, and goes on', async () => {
     const second = { ...REMINDER, appointmentId: 'appointment-2' };
     const { deps, reminders } = setup([REMINDER, second]);
     reminders.send.mockRejectedValueOnce(new Error('template not approved'));
 
     await runJobs(deps);
 
+    expect(reminders.release).toHaveBeenCalledExactlyOnceWith(REMINDER);
     expect(reminders.record).toHaveBeenCalledTimes(1);
     expect(reminders.record).toHaveBeenCalledWith(second, expect.any(String));
     expect(deps.log).toHaveBeenCalledWith(

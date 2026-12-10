@@ -327,6 +327,37 @@ describe('recordIncomingMessage and replyToContact', () => {
   });
 });
 
+describe('replyToContact with delivery', () => {
+  it('stores the reply, then delivers it', async () => {
+    const { receptionist, conversations } = setup([say('Hola, ¿en qué te ayudo?')]);
+    await receptionist.recordIncomingMessage(TENANT.id, { phone: CUSTOMER, text: 'Hola' });
+    const deliver = vi.fn(async () => {});
+
+    await receptionist.replyToContact(TENANT.id, CUSTOMER, { category: 'service', deliver });
+
+    expect(deliver).toHaveBeenCalledWith('Hola, ¿en qué te ayudo?');
+    expect([...conversations.messages.values()][0]).toHaveLength(2);
+    expect(conversations.undelivered).toEqual([]);
+  });
+
+  it('marks the stored reply as undelivered when sending fails', async () => {
+    const { receptionist, conversations } = setup([say('Hola')]);
+    await receptionist.recordIncomingMessage(TENANT.id, { phone: CUSTOMER, text: 'Hola' });
+    const failure = new Error('WhatsApp API 500');
+
+    await expect(
+      receptionist.replyToContact(TENANT.id, CUSTOMER, {
+        category: 'service',
+        deliver: async () => {
+          throw failure;
+        },
+      }),
+    ).rejects.toBe(failure);
+
+    expect(conversations.undelivered).toEqual(['message-1']);
+  });
+});
+
 describe('replyAsHuman', () => {
   async function started() {
     const context = setup([]);

@@ -23,6 +23,7 @@ export interface HandledMessage {
 
 export interface ReplyOptions {
   category?: MessageCategory;
+  deliver?: (text: string) => Promise<void>;
 }
 
 export interface ReceptionistDependencies {
@@ -43,12 +44,12 @@ export function createReceptionist(deps: ReceptionistDependencies) {
   async function recordIncomingMessage(tenantId: string, message: IncomingMessage) {
     await tenantOrThrow(tenantId);
     const conversation = await deps.conversations.open(tenantId, message.phone);
-    const recorded = await deps.conversations.addMessage(conversation, {
+    const id = await deps.conversations.addMessage(conversation, {
       author: 'contact',
       body: message.text,
       externalId: message.externalId,
     });
-    return { recorded };
+    return { recorded: id !== null };
   }
 
   async function replyToContact(
@@ -71,12 +72,20 @@ export function createReceptionist(deps: ReceptionistDependencies) {
       tools: { ...deps, conversation },
     });
 
-    await deps.conversations.addMessage(conversation, {
+    const id = await deps.conversations.addMessage(conversation, {
       author: 'bot',
       body: reply.text,
       category: options.category,
       ...reply.usage,
     });
+    if (options.deliver && id) {
+      try {
+        await options.deliver(reply.text);
+      } catch (error) {
+        await deps.conversations.markUndelivered(conversation, id);
+        throw error;
+      }
+    }
     return { reply: reply.text, handedOff: conversation.status !== 'bot' };
   }
 

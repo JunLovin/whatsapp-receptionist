@@ -206,7 +206,8 @@ A timer in the API process runs every 5 minutes (and `pnpm jobs:run` runs it onc
 
 1. **Demo cleanup.** `private.clean_demo` deletes demo visitors inactive for 24 hours. Foreign keys cascade to their conversations, messages, appointments and handoffs, so no visitor data outlives a day.
 2. **Reminders**, only when `WHATSAPP_REMINDER_TEMPLATE` is set. One `update … for update skip locked … returning` claims every booked appointment that starts within 24 hours, was booked at least 24 hours before it starts and has no reminder yet; it skips demo visitors and tenants without a WhatsApp number. Then each claimed reminder is sent as a template and stored in the conversation as a `utility` message.
-   - **At most once.** The claim is written before sending. A failed send is logged and not retried: a missed reminder is better than a duplicate, and a template Meta has not approved would otherwise fail every run. Two API instances cannot claim the same row.
+   - **Up to three attempts.** The claim sets `reminder_sent_at` and counts an attempt before sending. A failed send is logged and the claim released, so the next pass tries again; after three attempts the reminder is given up, so a template Meta has not approved does not fail every run forever. Two API instances cannot claim the same row.
+   - **Rescheduling** also resets the attempt count.
    - **Rescheduling** clears `reminder_sent_at` through a trigger, whether the bot or the panel moved the appointment.
    - **Buttons.** A tap on "Confirmar" or "Reprogramar" arrives as a `button` message and reaches the agent as that text. The stored reminder gives the agent the context.
 
@@ -244,17 +245,18 @@ Each outbound message stores its estimated cost when it is written, so later pri
 
 ## Reliability rules
 
-| Concern                         | Approach                                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Meta retries webhooks           | Unique constraint on `wa_message_id`; insert-or-ignore before replying                                       |
-| Lost replies                    | The message is stored before Meta gets its 200; a failure before that returns 500 so Meta retries            |
-| Bursts of messages              | 3-second grouping window per contact, one reply at a time per contact                                        |
-| Deploys                         | Graceful shutdown sends pending replies before the old API exits                                             |
-| Duplicate replies               | The reply use case answers only when the latest message is from the customer                                 |
-| Double booking                  | Enforced by the database (exclusion constraint on the time range per tenant), not only by application checks |
-| Outbound failures               | Up to 3 attempts with exponential backoff and jitter on network errors, 5xx, 429 and Meta's transient codes  |
-| 24-hour window                  | Renewed on each customer message; outside it only the approved reminder template is sent                     |
-| Off-topic and medical questions | System prompt rules, sample-conversation tests, and `pnpm eval` against the real model                       |
+| Concern                         | Approach                                                                                                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Meta retries webhooks           | Unique constraint on `wa_message_id`; insert-or-ignore before replying                                                                                                         |
+| Lost replies                    | The message is stored before Meta gets its 200; a failure before that returns 500 so Meta retries                                                                              |
+| Bursts of messages              | 3-second grouping window per contact, one reply at a time per contact                                                                                                          |
+| Deploys                         | Graceful shutdown sends pending replies before the old API exits                                                                                                               |
+| Duplicate replies               | The reply use case answers only when the latest message is from the customer                                                                                                   |
+| Double booking                  | Enforced by the database (exclusion constraint on the time range per tenant), not only by application checks                                                                   |
+| Outbound failures               | Up to 3 attempts with exponential backoff and jitter on network errors, 5xx, 429 and Meta's transient codes                                                                    |
+| Undelivered replies             | The bot's reply is stored first; if WhatsApp rejects it, it is marked `delivery_failed_at`, shown as "No entregado" in the panel and left out of the Meta cost and the metrics |
+| 24-hour window                  | Renewed on each customer message; outside it only the approved reminder template is sent                                                                                       |
+| Off-topic and medical questions | System prompt rules, sample-conversation tests, and `pnpm eval` against the real model                                                                                         |
 
 ## Decision log
 
@@ -302,7 +304,7 @@ The MVP targets businesses with a single bookable agenda (one dentist, one chair
 
 ### 11. Availability computed in Postgres
 
-Free slots come from `private.available_slots`: weekly rules, exceptions and booked appointments combined in one query, with time zone conversion done by Postgres. That keeps the core free of a date library, handles daylight saving time for any tenant, and lets booking reuse the same function, so a time that is not offered cannot be booked even if the model invents it. Slots start on a 30-minute grid.
+Free slots come from `private.available_slots`: weekly rules, exceptions and booked appointments combined in one query, with time zone conversion done by Postgres. That keeps the core free of a date library, handles daylight saving time for any tenant, and lets booking reuse the same function, so a time that is not offered cannot be booked even if the model invents it. Slots start on a 30-minute grid, no sooner than the tenant's `min_notice_minutes` from now (60 by default, editable in _Ajustes_).
 
 ### 12. Manual tool loop behind a `LanguageModel` port
 

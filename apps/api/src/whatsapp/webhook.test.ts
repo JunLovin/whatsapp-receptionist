@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { HandledMessage } from '@receptionist/core';
+import type { HandledMessage, ReplyOptions } from '@receptionist/core';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.ts';
 import type { WhatsAppClient } from './cloud-api.ts';
@@ -223,7 +223,12 @@ describe('whatsappReplier', () => {
       sendTemplate: vi.fn(async () => {}),
       markReadAndTyping: vi.fn(typing),
     };
-    const replyToContact = vi.fn(async () => result);
+    const replyToContact = vi.fn(
+      async (_tenantId: string, _phone: string, options: ReplyOptions) => {
+        if (result.reply) await options.deliver?.(result.reply);
+        return result;
+      },
+    );
     const reply = whatsappReplier({ client, replyToContact, log: vi.fn() });
     const job = {
       tenantId: TENANT,
@@ -243,7 +248,10 @@ describe('whatsappReplier', () => {
     await reply(job);
 
     expect(client.markReadAndTyping).toHaveBeenCalledWith(PHONE_NUMBER_ID, 'wamid.3');
-    expect(replyToContact).toHaveBeenCalledWith(TENANT, '593990000001', { category: 'service' });
+    expect(replyToContact).toHaveBeenCalledWith(TENANT, '593990000001', {
+      category: 'service',
+      deliver: expect.any(Function),
+    });
     expect(client.sendText).toHaveBeenCalledWith(PHONE_NUMBER_ID, '593990000001', 'Hola');
   });
 

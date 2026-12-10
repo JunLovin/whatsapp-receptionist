@@ -30,6 +30,7 @@ export type Database = {
           created_by: Database['public']['Enums']['appointment_creator'];
           ends_at: string;
           id: string;
+          reminder_attempts: number;
           reminder_sent_at: string | null;
           service_id: string;
           starts_at: string;
@@ -43,6 +44,7 @@ export type Database = {
           created_by: Database['public']['Enums']['appointment_creator'];
           ends_at: string;
           id?: string;
+          reminder_attempts?: number;
           reminder_sent_at?: string | null;
           service_id: string;
           starts_at: string;
@@ -55,6 +57,7 @@ export type Database = {
           created_by?: Database['public']['Enums']['appointment_creator'];
           ends_at?: string;
           id?: string;
+          reminder_attempts?: number;
           reminder_sent_at?: string | null;
           service_id?: string;
           starts_at?: string;
@@ -321,6 +324,7 @@ export type Database = {
           conversation_id: string;
           cost_usd: number | null;
           created_at: string;
+          delivery_failed_at: string | null;
           id: string;
           input_tokens: number | null;
           output_tokens: number | null;
@@ -336,6 +340,7 @@ export type Database = {
           conversation_id: string;
           cost_usd?: number | null;
           created_at?: string;
+          delivery_failed_at?: string | null;
           id?: string;
           input_tokens?: number | null;
           output_tokens?: number | null;
@@ -350,6 +355,7 @@ export type Database = {
           conversation_id?: string;
           cost_usd?: number | null;
           created_at?: string;
+          delivery_failed_at?: string | null;
           id?: string;
           input_tokens?: number | null;
           output_tokens?: number | null;
@@ -448,6 +454,7 @@ export type Database = {
           ai_model: string;
           created_at: string;
           id: string;
+          min_notice_minutes: number;
           name: string;
           personality_prompt: string;
           time_zone: string;
@@ -460,6 +467,7 @@ export type Database = {
           ai_model?: string;
           created_at?: string;
           id?: string;
+          min_notice_minutes?: number;
           name: string;
           personality_prompt?: string;
           time_zone?: string;
@@ -471,6 +479,7 @@ export type Database = {
           ai_model?: string;
           created_at?: string;
           id?: string;
+          min_notice_minutes?: number;
           name?: string;
           personality_prompt?: string;
           time_zone?: string;

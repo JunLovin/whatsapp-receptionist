@@ -152,16 +152,36 @@ describe('postgres appointments and conversations', () => {
     expect(await usage.contactMessagesToday(tenantId)).toBe(before + 2);
   });
 
+  it('marks a reply that WhatsApp rejected as undelivered and free', async () => {
+    const conversation = await conversations.open(tenantId, '593990000106');
+    const id = await conversations.addMessage(conversation, {
+      author: 'bot',
+      body: 'Hola',
+      category: 'service',
+      inputTokens: 10,
+      outputTokens: 5,
+      costUsd: 0.002,
+    });
+
+    await conversations.markUndelivered(conversation, id ?? '');
+
+    const [message] = await sql`
+      select cost_usd, ai_cost_usd, delivery_failed_at is not null as failed
+      from public.messages where id = ${id ?? ''}
+    `;
+    expect(message).toEqual({ costUsd: null, aiCostUsd: '0.002000', failed: true });
+  });
+
   it('stores a WhatsApp message once and renews the 24-hour window', async () => {
     const conversation = await conversations.open(tenantId, '593990000105');
     const externalId = `wamid.${randomUUID()}`;
 
     expect(
       await conversations.addMessage(conversation, { author: 'contact', body: 'Hola', externalId }),
-    ).toBe(true);
+    ).toEqual(expect.any(String));
     expect(
       await conversations.addMessage(conversation, { author: 'contact', body: 'Hola', externalId }),
-    ).toBe(false);
+    ).toBeNull();
     await conversations.addMessage(conversation, {
       author: 'bot',
       body: '¡Hola!',
@@ -255,6 +275,33 @@ describe('postgres jobs', () => {
       }),
     ]);
     expect(again).toEqual([]);
+  });
+
+  it('retries a released reminder up to three attempts in all', async () => {
+    const claimOurs = async () =>
+      (await jobs.claimDueReminders()).filter((r) => r.tenantId === tenantId);
+    const [contact] = await sql<{ id: string }[]>`
+      insert into public.contacts (tenant_id, phone) values (${tenantId}, '593990000202') returning id
+    `;
+    const [appointment] = await sql<{ id: string }[]>`
+      insert into public.appointments
+        (tenant_id, contact_id, service_id, starts_at, ends_at, created_by, created_at)
+      values (
+        ${tenantId}, ${contact?.id ?? ''}, ${serviceId},
+        now() + interval '5 hours', now() + interval '6 hours', 'bot', now() - interval '2 days'
+      )
+      returning id
+    `;
+    const id = appointment?.id ?? '';
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect((await claimOurs()).map((r) => r.appointmentId)).toEqual([id]);
+      await jobs.releaseReminder(id);
+    }
+    expect(await claimOurs()).toEqual([]);
+
+    await sql`update public.appointments set starts_at = starts_at + interval '1 hour', ends_at = ends_at + interval '1 hour' where id = ${id}`;
+    expect((await claimOurs()).map((r) => r.appointmentId)).toEqual([id]);
   });
 
   it('cleans up only stale demo visitors', async () => {

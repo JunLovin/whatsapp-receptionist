@@ -228,6 +228,20 @@ Each outbound message stores its estimated cost when it is written, so later pri
 | Messages sent             | Messages by the bot or a person, reminders included                                  |
 | Estimated cost            | Sum of `cost_usd` and `ai_cost_usd`                                                  |
 
+## Production
+
+| Piece    | Host                                     | Deploys                                                               |
+| -------- | ---------------------------------------- | --------------------------------------------------------------------- |
+| Database | Supabase cloud                           | The Database workflow runs `supabase db push` on every push to `main` |
+| API      | Railway, one container from `Dockerfile` | After the checks on `main` pass                                       |
+| Web      | Vercel                                   | On every push to `main`                                               |
+| Errors   | Sentry, one project each for API and web | —                                                                     |
+
+- **Order.** Railway waits for CI, so the API starts after the migrations. Vercel does not wait, so migrations stay additive: a column is added in one release and used in the next.
+- **Shutdown.** On `SIGTERM` the API stops accepting requests and the job timer, sends the replies still waiting in their grouping window, waits up to 20 seconds for running ones, closes the pool and exits. Railway's draining time is set above that.
+- **Client IP.** Behind Railway's proxy the socket address is the proxy's. `CLIENT_IP_HEADER=x-real-ip` makes the demo rate limit read the visitor's IP from the header Railway's edge sets. Without it, the socket address is used.
+- **Errors.** `log()` in `main.ts` reports every logged failure (replies, webhooks, jobs) to Sentry; Hono route errors and Next.js server and client errors are reported too. Only the error and its stack are sent: Sentry's collection of user data, headers, bodies and variables is off, so message text and phone numbers stay out.
+
 ## Reliability rules
 
 | Concern                         | Approach                                                                                                     |
@@ -235,6 +249,7 @@ Each outbound message stores its estimated cost when it is written, so later pri
 | Meta retries webhooks           | Unique constraint on `wa_message_id`; insert-or-ignore before replying                                       |
 | Lost replies                    | The message is stored before Meta gets its 200; a failure before that returns 500 so Meta retries            |
 | Bursts of messages              | 3-second grouping window per contact, one reply at a time per contact                                        |
+| Deploys                         | Graceful shutdown sends pending replies before the old API exits                                             |
 | Duplicate replies               | The reply use case answers only when the latest message is from the customer                                 |
 | Double booking                  | Enforced by the database (exclusion constraint on the time range per tenant), not only by application checks |
 | Outbound failures               | Up to 3 attempts with exponential backoff and jitter on network errors, 5xx, 429 and Meta's transient codes  |
@@ -308,3 +323,7 @@ The panel reads and writes through Supabase with the user's own session instead 
 ### 16. Jobs on a timer in the API, not pg_cron
 
 Reminders need the WhatsApp token, which only the API holds, so at least one job has to run in the API. Running the demo cleanup on the same timer keeps a single mechanism to operate and test, instead of splitting jobs between pg_cron and the API. The claim with `skip locked` keeps it safe if more than one instance ever runs. The cost: jobs do not run while the API is down; the next pass catches up, because reminders look 24 hours ahead and the cleanup has no deadline.
+
+### 17. One Railway instance with an in-memory dispatcher
+
+The grouping window and the per-contact reply queue live in the API's memory. Railway runs one always-on container, which keeps them correct without Redis or a job table, and a graceful shutdown sends pending replies on every deploy. The cost: a crash loses replies still waiting (the messages themselves are stored), and the API cannot scale out until the dispatcher moves to a Postgres job queue. Railway was chosen over serverless hosts because the dispatcher and the job timer need a process that stays up.

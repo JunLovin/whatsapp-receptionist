@@ -25,7 +25,7 @@ export async function runAgent({ model, tenant, history, now, tools }: AgentInpu
   const system = buildSystemPrompt(tenant);
   const context = buildContext(tenant, now);
   const messages = toModelMessages(history);
-  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0 };
+  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
 
   for (let call = 0; call < MAX_MODEL_CALLS; call++) {
     const turn = await model.respond({
@@ -37,6 +37,10 @@ export async function runAgent({ model, tenant, history, now, tools }: AgentInpu
     });
     usage.inputTokens += turn.usage.inputTokens;
     usage.outputTokens += turn.usage.outputTokens;
+    usage.costUsd =
+      usage.costUsd === undefined || turn.usage.costUsd === undefined
+        ? undefined
+        : usage.costUsd + turn.usage.costUsd;
 
     if (turn.stopReason === 'tool_use') {
       messages.push({ role: 'model_turn', turn });

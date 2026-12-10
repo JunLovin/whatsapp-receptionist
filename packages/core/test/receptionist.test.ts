@@ -66,6 +66,7 @@ describe('handleIncomingMessage', () => {
         body: 'La limpieza dental cuesta $35.00.',
         inputTokens: 20,
         outputTokens: 10,
+        costUsd: 0.002,
       },
     ]);
   });
@@ -301,6 +302,19 @@ describe('recordIncomingMessage and replyToContact', () => {
     });
   });
 
+  it('records no cost when the price of a call is unknown', async () => {
+    const unpriced = say('Hola');
+    unpriced.usage = { inputTokens: 10, outputTokens: 5 };
+    const { receptionist, conversations } = setup([
+      use('search_business_info', { query: 'hola' }),
+      unpriced,
+    ]);
+
+    await receptionist.handleIncomingMessage(TENANT.id, { phone: CUSTOMER, text: 'Hola' });
+
+    expect([...conversations.messages.values()][0]?.at(-1)?.costUsd).toBeUndefined();
+  });
+
   it('does not reply twice when nothing new arrived', async () => {
     const { receptionist, requests } = setup([say('Hola')]);
     await receptionist.recordIncomingMessage(TENANT.id, { phone: CUSTOMER, text: 'Hola' });
@@ -323,7 +337,7 @@ describe('replyAsHuman', () => {
 
   it('delivers the reply, takes the conversation over and stores it', async () => {
     const { receptionist, conversations, conversation } = await started();
-    const deliver = vi.fn(async () => {});
+    const deliver = vi.fn(async () => true);
 
     await receptionist.replyAsHuman(TENANT.id, conversation.id, 'Te atiendo yo', deliver);
 
@@ -336,6 +350,18 @@ describe('replyAsHuman', () => {
     });
   });
 
+  it('stores a reply that was not sent on WhatsApp without a category', async () => {
+    const { receptionist, conversations, conversation } = await started();
+
+    await receptionist.replyAsHuman(TENANT.id, conversation.id, 'Hola', async () => false);
+
+    expect(conversations.messages.get(conversation.id)?.at(-1)).toEqual({
+      author: 'human',
+      body: 'Hola',
+      category: undefined,
+    });
+  });
+
   it('stores nothing when the delivery fails', async () => {
     const { receptionist, conversations, conversation } = await started();
     conversations.closedWindows.add(CUSTOMER);
@@ -343,6 +369,7 @@ describe('replyAsHuman', () => {
     await expect(
       receptionist.replyAsHuman(TENANT.id, conversation.id, 'Hola', async ({ windowOpen }) => {
         if (!windowOpen) throw new Error('window closed');
+        return true;
       }),
     ).rejects.toThrow('window closed');
     expect(conversations.messages.get(conversation.id)).toHaveLength(1);
@@ -353,7 +380,7 @@ describe('replyAsHuman', () => {
     const { receptionist, conversation } = await started();
 
     await expect(
-      receptionist.replyAsHuman('other-tenant', conversation.id, 'Hola', async () => {}),
+      receptionist.replyAsHuman('other-tenant', conversation.id, 'Hola', async () => true),
     ).rejects.toThrow(NotFoundError);
   });
 });

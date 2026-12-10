@@ -37,7 +37,7 @@ export interface PanelDependencies {
     tenantId: string,
     conversationId: string,
     text: string,
-    deliver: (contact: Contact) => Promise<void>,
+    deliver: (contact: Contact) => Promise<boolean>,
   ): Promise<void>;
   sendWhatsApp: ((tenantId: string, phone: string, text: string) => Promise<boolean>) | null;
   log(message: string, details?: unknown): void;
@@ -66,10 +66,11 @@ export function panelRoutes(deps: PanelDependencies) {
 
       try {
         await deps.replyAsHuman(tenantId, conversationId, text, async ({ phone, windowOpen }) => {
-          if (phone.startsWith(DEMO_CONTACT_PREFIX)) return;
+          if (phone.startsWith(DEMO_CONTACT_PREFIX)) return false;
           if (!windowOpen) throw new ReplyRefused('windowClosed');
           const sent = await deps.sendWhatsApp?.(tenantId, phone, text);
           if (!sent) throw new ReplyRefused('notConnected');
+          return true;
         });
         return c.json({ sent: true }, 201);
       } catch (error) {

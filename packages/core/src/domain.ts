@@ -28,6 +28,7 @@ export interface StoredMessage {
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
+  costUsd?: number;
 }
 
 export interface Service {

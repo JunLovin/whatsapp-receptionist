@@ -5,12 +5,14 @@ import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createContainer } from './container.ts';
 import { createRateLimiter } from './http/rate-limiter.ts';
+import { jobDependencies, runJobs, startJobs } from './jobs.ts';
 import { cloudApiClient } from './whatsapp/cloud-api.ts';
 import { createDispatcher } from './whatsapp/dispatcher.ts';
 import { whatsappReplier } from './whatsapp/webhook.ts';
 
 const MINUTE = 60_000;
 const GROUPING_DELAY_MS = 3000;
+const JOBS_EVERY_MS = 5 * MINUTE;
 
 const log = (message: string, details?: unknown) =>
   details === undefined ? console.error(message) : console.error(message, details);
@@ -61,7 +63,12 @@ if (!config.supabase) {
 }
 if (!config.whatsapp) {
   console.warn('WhatsApp is off: set the WHATSAPP_* variables in apps/api/.env to turn it on.');
+} else if (!config.whatsapp.reminderTemplate) {
+  console.warn('Reminders are off: set WHATSAPP_REMINDER_TEMPLATE in apps/api/.env.');
 }
+
+const jobs = jobDependencies(config, container, log);
+startJobs(() => runJobs(jobs), JOBS_EVERY_MS);
 
 const app = createApp({
   webOrigin: config.webOrigin,

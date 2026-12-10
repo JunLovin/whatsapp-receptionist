@@ -5,14 +5,15 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** early development. Phases 0 to 5 of 7 are done: tooling, the multi-tenant data layer, the agent, the web demo, the WhatsApp channel and the admin panel. See the [roadmap](ROADMAP.md).
+> **Status:** early development. Phases 0 to 6 of 7 are done: tooling, the multi-tenant data layer, the agent, the web demo, the WhatsApp channel, the admin panel, and the jobs and metrics. Production deployment is next. See the [roadmap](ROADMAP.md).
 
 ## What it does
 
 - **Answers questions** about hours, prices, location and services using only what the business provided. It never invents a price or a time slot.
 - **Books, reschedules and cancels appointments** against real availability, with double booking prevented by the database.
+- **Reminds customers of their appointment** 24 hours before, with buttons to confirm or reschedule.
 - **Hands off to a human** when it does not know the answer, when the customer asks, or on sensitive topics. It never gives medical advice.
-- **Gives the owner a web panel** to edit business information, follow conversations, manage appointments and see metrics, including message and AI costs.
+- **Gives the owner a web panel** to edit business information, follow conversations, manage appointments and see the month's metrics: conversations, share resolved without a person, appointments booked by the bot, response time, and the estimated WhatsApp and AI cost.
 - **Is multi-tenant from day one.** Every row belongs to a business and Postgres Row Level Security keeps businesses isolated.
 
 The demo business is _Clínica Dental Sonríe_, a fictional dental clinic in Quito, Ecuador. Customer-facing text is in Spanish.
@@ -105,6 +106,18 @@ The API answers on WhatsApp through Meta's official Cloud API. Meta's test numbe
 
 Without the three `WHATSAPP_*` variables the WhatsApp routes stay off and the rest of the API works as before.
 
+### Turn on appointment reminders
+
+Outside WhatsApp's 24-hour window a business may only send templates that Meta approved. The reminder is one of them.
+
+1. In _WhatsApp Manager → Message templates_, create a template:
+   - **Category:** Utility. **Language:** Spanish (`es`). **Name:** for example `appointment_reminder`.
+   - **Body:** `Hola {{1}}, te recordamos tu cita de {{2}} el {{3}} a las {{4}}. ¿Nos confirmas tu asistencia?`
+   - **Buttons:** two quick replies, `Confirmar` and `Reprogramar`.
+2. Once Meta approves it, set `WHATSAPP_REMINDER_TEMPLATE=appointment_reminder` in `apps/api/.env` (and `WHATSAPP_REMINDER_LANGUAGE` if you used another language code).
+
+The API checks every 5 minutes. An appointment gets one reminder when it starts within 24 hours and was booked at least 24 hours before it starts. A tap on a button reaches the bot as the customer's answer, so it can confirm or offer other times. `pnpm jobs:run` runs one pass by hand.
+
 ## Scripts
 
 | Command                                    | Description                                             |
@@ -123,6 +136,7 @@ Without the three `WHATSAPP_*` variables the WhatsApp routes stay off and the re
 | `pnpm db:stop`                             | Stop the local Supabase stack                           |
 | `pnpm db:reset`                            | Recreate the local database from migrations and seed    |
 | `pnpm db:types`                            | Regenerate the database types used by the web app       |
+| `pnpm jobs:run`                            | Run the demo cleanup and due reminders once             |
 
 ## Project structure
 

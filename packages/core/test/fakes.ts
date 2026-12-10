@@ -153,7 +153,12 @@ export const use = (name: string, input: Record<string, unknown> = {}): ModelTur
   turn([{ type: 'tool_call', id: `call-${name}`, name, input }], 'tool_use');
 
 export function turn(blocks: ModelBlock[], stopReason: ModelTurn['stopReason']): ModelTurn {
-  return { blocks, stopReason, usage: { inputTokens: 10, outputTokens: 5 }, raw: blocks };
+  return {
+    blocks,
+    stopReason,
+    usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.001 },
+    raw: blocks,
+  };
 }
 
 export function scriptedModel(script: ModelTurn[]) {

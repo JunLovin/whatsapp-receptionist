@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, isDate, isTime, localParts, localToUtc, mondayOf } from './dates';
+import { addDays, addMonths, isDate, isTime, localParts, localToUtc, mondayOf } from './dates';
 
 describe('dates', () => {
+  it('moves across months and years', () => {
+    expect(addMonths('2026-12', 1)).toBe('2027-01');
+    expect(addMonths('2026-01', -1)).toBe('2025-12');
+  });
+
   it('finds the Monday of a week', () => {
     expect(mondayOf('2027-01-06')).toBe('2027-01-04');
     expect(mondayOf('2027-01-04')).toBe('2027-01-04');

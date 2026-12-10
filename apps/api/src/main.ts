@@ -4,6 +4,7 @@ import { supabaseAuth } from './adapters/supabase-auth.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createContainer } from './container.ts';
+import { clientIp } from './http/client-ip.ts';
 import { createRateLimiter } from './http/rate-limiter.ts';
 import { jobDependencies, runJobs, startJobs } from './jobs.ts';
 import { cloudApiClient } from './whatsapp/cloud-api.ts';
@@ -13,6 +14,7 @@ import { whatsappReplier } from './whatsapp/webhook.ts';
 const MINUTE = 60_000;
 const GROUPING_DELAY_MS = 3000;
 const JOBS_EVERY_MS = 5 * MINUTE;
+const SHUTDOWN_WAIT_MS = 20_000;
 
 const log = (message: string, details?: unknown) =>
   details === undefined ? console.error(message) : console.error(message, details);
@@ -20,16 +22,22 @@ const log = (message: string, details?: unknown) =>
 const config = loadConfig();
 const container = createContainer({ databaseUrl: config.databaseUrl });
 
-function whatsapp(settings: NonNullable<typeof config.whatsapp>) {
-  const dispatcher = createDispatcher({
+const dispatcher =
+  config.whatsapp &&
+  createDispatcher({
     delayMs: GROUPING_DELAY_MS,
     run: whatsappReplier({
-      client: cloudApiClient(settings),
+      client: cloudApiClient(config.whatsapp),
       replyToContact: container.receptionist.replyToContact,
       log,
     }),
     onError: (error, job) => log(`Could not reply to ${job.contact} on WhatsApp.`, error),
   });
+
+function whatsapp(
+  settings: NonNullable<typeof config.whatsapp>,
+  dispatcher: ReturnType<typeof createDispatcher>,
+) {
   return {
     appSecret: settings.appSecret,
     verifyToken: settings.verifyToken,
@@ -68,7 +76,7 @@ if (!config.whatsapp) {
 }
 
 const jobs = jobDependencies(config, container, log);
-startJobs(() => runJobs(jobs), JOBS_EVERY_MS);
+const stopJobs = startJobs(() => runJobs(jobs), JOBS_EVERY_MS);
 
 const app = createApp({
   webOrigin: config.webOrigin,
@@ -81,12 +89,31 @@ const app = createApp({
       { max: 10, windowMs: MINUTE },
       { max: 60, windowMs: 24 * 60 * MINUTE },
     ]),
-    clientIp: (c) => getConnInfo(c).remote.address ?? 'unknown',
+    clientIp: clientIp(config.clientIpHeader, (c) => getConnInfo(c).remote.address),
   },
-  whatsapp: config.whatsapp && whatsapp(config.whatsapp),
+  whatsapp: config.whatsapp && dispatcher && whatsapp(config.whatsapp, dispatcher),
   panel: config.supabase && panel(config.supabase),
 });
 
-serve({ fetch: app.fetch, port: config.port }, (info) => {
+const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`API listening on http://localhost:${info.port}`);
 });
+
+let stopping = false;
+async function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal}: finishing pending replies, then exiting.`);
+  stopJobs();
+  server.close();
+  await Promise.race([
+    dispatcher?.drain(),
+    new Promise((resolve) => setTimeout(resolve, SHUTDOWN_WAIT_MS)),
+  ]);
+  await container.close();
+  console.log('Stopped.');
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));

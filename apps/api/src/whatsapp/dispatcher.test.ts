@@ -82,3 +82,25 @@ describe('createDispatcher', () => {
     expect(runs).toEqual(['a:1', 'a:2']);
   });
 });
+
+describe('drain', () => {
+  it('sends pending replies at once and waits for running ones', async () => {
+    let release = () => {};
+    const { dispatcher, runs } = setup((j) =>
+      j.contact === 'a' ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve(),
+    );
+    dispatcher.schedule(job('a', '1'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    dispatcher.schedule(job('b', '1'));
+
+    let drained = false;
+    const draining = dispatcher.drain().then(() => (drained = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(runs).toEqual(['a:1', 'b:1']);
+    expect(drained).toBe(false);
+    release();
+    await draining;
+    expect(drained).toBe(true);
+  });
+});

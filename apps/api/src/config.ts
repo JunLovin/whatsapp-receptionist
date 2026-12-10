@@ -17,6 +17,8 @@ export function loadConfig(env = process.env) {
           appSecret: WHATSAPP_APP_SECRET,
           verifyToken: WHATSAPP_VERIFY_TOKEN,
           graphVersion: env.WHATSAPP_GRAPH_VERSION ?? 'v27.0',
+          reminderTemplate: env.WHATSAPP_REMINDER_TEMPLATE || null,
+          reminderLanguage: env.WHATSAPP_REMINDER_LANGUAGE || 'es',
         }
       : null;
 

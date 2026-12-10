@@ -13,6 +13,7 @@ interface WebhookMessage {
   from_user_id?: string;
   type: string;
   text?: { body: string };
+  button?: { text: string };
 }
 
 interface ChangeValue {
@@ -83,7 +84,12 @@ async function handleChange(deps: WhatsAppDependencies, value: ChangeValue) {
   for (const message of value.messages) {
     const contact = message.from ?? (message.from_user_id && BSUID_PREFIX + message.from_user_id);
     if (!contact) continue;
-    const text = message.type === 'text' ? (message.text?.body ?? '') : `[${message.type}]`;
+    const text =
+      message.type === 'text'
+        ? (message.text?.body ?? '')
+        : message.type === 'button'
+          ? (message.button?.text ?? '')
+          : `[${message.type}]`;
     const { recorded } = await deps.recordIncomingMessage(tenantId, {
       phone: contact,
       text,

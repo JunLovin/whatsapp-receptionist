@@ -20,8 +20,15 @@ export class WhatsAppApiError extends Error {
   }
 }
 
+export interface Template {
+  name: string;
+  language: string;
+  parameters: string[];
+}
+
 export interface WhatsAppClient {
   sendText(phoneNumberId: string, contact: string, body: string): Promise<void>;
+  sendTemplate(phoneNumberId: string, contact: string, template: Template): Promise<void>;
   markReadAndTyping(phoneNumberId: string, messageId: string): Promise<void>;
 }
 
@@ -84,6 +91,19 @@ export function cloudApiClient(options: CloudApiOptions): WhatsAppClient {
         ...recipient(contact),
         type: 'text',
         text: { preview_url: false, body: body.slice(0, MAX_BODY_LENGTH) },
+      }),
+    sendTemplate: (phoneNumberId, contact, { name, language, parameters }) =>
+      post(phoneNumberId, {
+        recipient_type: 'individual',
+        ...recipient(contact),
+        type: 'template',
+        template: {
+          name,
+          language: { code: language },
+          components: [
+            { type: 'body', parameters: parameters.map((text) => ({ type: 'text', text })) },
+          ],
+        },
       }),
     markReadAndTyping: (phoneNumberId, messageId) =>
       post(phoneNumberId, {

@@ -38,6 +38,38 @@ describe('cloudApiClient', () => {
     ]);
   });
 
+  it('sends a template with its body parameters', async () => {
+    const { client, bodies } = setup();
+
+    await client.sendTemplate('123', '593990000001', {
+      name: 'appointment_reminder',
+      language: 'es',
+      parameters: ['Ana', 'Limpieza dental'],
+    });
+
+    expect(bodies()).toEqual([
+      {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: '593990000001',
+        type: 'template',
+        template: {
+          name: 'appointment_reminder',
+          language: { code: 'es' },
+          components: [
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: 'Ana' },
+                { type: 'text', text: 'Limpieza dental' },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
   it('addresses a contact known only by its BSUID and caps the body length', async () => {
     const { client, bodies } = setup();
 

@@ -154,6 +154,27 @@ describe('POST /webhooks/whatsapp', () => {
     expect(deps.scheduleReply).toHaveBeenCalled();
   });
 
+  it('records a tap on a template button as its text', async () => {
+    const { post, deps } = setup();
+    const payload = textMessage('wamid.1', '');
+    const value = payload.entry[0]?.changes[0]?.value as { messages: object[] };
+    value.messages = [
+      {
+        from: '593990000001',
+        id: 'wamid.1',
+        type: 'button',
+        button: { payload: 'Confirmar', text: 'Confirmar' },
+      },
+    ];
+
+    await post(payload);
+
+    expect(deps.recordIncomingMessage).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ text: 'Confirmar' }),
+    );
+  });
+
   it('skips numbers that belong to no tenant', async () => {
     const { post, deps } = setup({ tenantIdByPhoneNumberId: async () => null });
 
@@ -199,6 +220,7 @@ describe('whatsappReplier', () => {
   function replierSetup(result: HandledMessage, typing = async () => {}) {
     const client: WhatsAppClient = {
       sendText: vi.fn(async () => {}),
+      sendTemplate: vi.fn(async () => {}),
       markReadAndTyping: vi.fn(typing),
     };
     const replyToContact = vi.fn(async () => result);

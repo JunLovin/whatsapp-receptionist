@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { NotFoundError, SlotUnavailableError } from '@receptionist/core';
+import { META_MESSAGE_USD, NotFoundError, SlotUnavailableError } from '@receptionist/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { postgresAppointments } from './appointments.ts';
 import { postgresBusiness } from './business.ts';
@@ -107,9 +107,16 @@ describe('postgres appointments and conversations', () => {
     await conversations.addMessage(first, {
       author: 'bot',
       body: 'cuatro',
+      category: 'service',
       inputTokens: 12,
       outputTokens: 3,
+      costUsd: 0.0002,
     });
+    const [stored] = await sql`
+      select cost_usd::float as meta, ai_cost_usd::float as ai from public.messages
+      where conversation_id = ${first.id} and author = 'bot'
+    `;
+    expect(stored).toEqual({ meta: META_MESSAGE_USD.service, ai: 0.0002 });
 
     expect(await conversations.recentMessages(first, 2)).toEqual([
       { author: 'contact', body: 'tres' },

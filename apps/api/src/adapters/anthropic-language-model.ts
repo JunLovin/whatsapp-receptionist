@@ -2,6 +2,24 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { LanguageModel, ModelMessage, ModelTurn } from '@receptionist/core';
 
 const MAX_TOKENS = 4096;
+const CACHE_WRITE_MULTIPLIER = 1.25;
+
+const PRICES_PER_MTOK: Record<string, { input: number; output: number; cacheRead: number }> = {
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1 },
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
+};
+
+export function costUsd(model: string, usage: Anthropic.Usage) {
+  const price = PRICES_PER_MTOK[model];
+  if (!price) return undefined;
+  const millionths =
+    usage.input_tokens * price.input +
+    (usage.cache_creation_input_tokens ?? 0) * price.input * CACHE_WRITE_MULTIPLIER +
+    (usage.cache_read_input_tokens ?? 0) * price.cacheRead +
+    usage.output_tokens * price.output;
+  return millionths / 1_000_000;
+}
 
 export function anthropicLanguageModel(client = new Anthropic()): LanguageModel {
   return {
@@ -46,6 +64,7 @@ export function anthropicLanguageModel(client = new Anthropic()): LanguageModel 
             (response.usage.cache_creation_input_tokens ?? 0) +
             (response.usage.cache_read_input_tokens ?? 0),
           outputTokens: response.usage.output_tokens,
+          costUsd: costUsd(model, response.usage),
         },
         raw: response.content,
       };

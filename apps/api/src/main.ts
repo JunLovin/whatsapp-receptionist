@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import * as Sentry from '@sentry/node';
 import { supabaseAuth } from './adapters/supabase-auth.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -7,6 +8,7 @@ import { createContainer } from './container.ts';
 import { clientIp } from './http/client-ip.ts';
 import { createRateLimiter } from './http/rate-limiter.ts';
 import { jobDependencies, runJobs, startJobs } from './jobs.ts';
+import { createLog } from './log.ts';
 import { cloudApiClient } from './whatsapp/cloud-api.ts';
 import { createDispatcher } from './whatsapp/dispatcher.ts';
 import { whatsappReplier } from './whatsapp/webhook.ts';
@@ -16,8 +18,10 @@ const GROUPING_DELAY_MS = 3000;
 const JOBS_EVERY_MS = 5 * MINUTE;
 const SHUTDOWN_WAIT_MS = 20_000;
 
-const log = (message: string, details?: unknown) =>
-  details === undefined ? console.error(message) : console.error(message, details);
+const log = createLog({
+  exception: (error) => Sentry.captureException(error),
+  message: (message) => Sentry.captureMessage(message, 'error'),
+});
 
 const config = loadConfig();
 const container = createContainer({ databaseUrl: config.databaseUrl });
@@ -110,7 +114,7 @@ async function shutdown(signal: string) {
     dispatcher?.drain(),
     new Promise((resolve) => setTimeout(resolve, SHUTDOWN_WAIT_MS)),
   ]);
-  await container.close();
+  await Promise.all([container.close(), Sentry.flush(2000)]);
   console.log('Stopped.');
   process.exit(0);
 }

@@ -116,7 +116,7 @@ Outside WhatsApp's 24-hour window a business may only send templates that Meta a
    - **Buttons:** two quick replies, `Confirmar` and `Reprogramar`.
 2. Once Meta approves it, set `WHATSAPP_REMINDER_TEMPLATE=appointment_reminder` in `apps/api/.env` (and `WHATSAPP_REMINDER_LANGUAGE` if you used another language code).
 
-The API checks every 5 minutes. An appointment gets one reminder when it starts within 24 hours and was booked at least 24 hours before it starts. A tap on a button reaches the bot as the customer's answer, so it can confirm or offer other times. `pnpm jobs:run` runs one pass by hand.
+The API checks every 5 minutes. An appointment gets one reminder (a failed send is retried on the next passes, up to 3 attempts) when it starts within 24 hours and was booked at least 24 hours before it starts. A tap on a button reaches the bot as the customer's answer, so it can confirm or offer other times. `pnpm jobs:run` runs one pass by hand.
 
 ## Scripts
 

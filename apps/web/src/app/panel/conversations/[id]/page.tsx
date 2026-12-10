@@ -37,7 +37,7 @@ export default async function ConversationPage({ params }: PageProps<'/panel/con
       .maybeSingle(),
     supabase
       .from('messages')
-      .select('id, author, body, created_at')
+      .select('id, author, body, created_at, delivery_failed_at')
       .eq('conversation_id', id)
       .order('created_at', { ascending: false })
       .limit(MESSAGE_LIMIT),
@@ -112,6 +112,11 @@ export default async function ConversationPage({ params }: PageProps<'/panel/con
             >
               <p className="mb-0.5 text-[11px] font-medium text-stone-500">{author.label}</p>
               <p className="whitespace-pre-wrap break-words">{message.body}</p>
+              {message.delivery_failed_at && (
+                <p className="mt-1 text-[12px] font-medium text-red-700">
+                  No entregado: WhatsApp rechazó el envío.
+                </p>
+              )}
               <time
                 dateTime={message.created_at}
                 title={formatDateTime(message.created_at, member.tenant.timeZone)}

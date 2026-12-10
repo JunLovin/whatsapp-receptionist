@@ -42,7 +42,9 @@ export interface Conversations {
   find(tenantId: string, conversationId: string): Promise<ConversationContact | null>;
   takeOver(conversation: Conversation): Promise<void>;
   recentMessages(conversation: Conversation, limit: number): Promise<StoredMessage[]>;
-  addMessage(conversation: Conversation, message: NewMessage): Promise<boolean>;
+  /** Returns the new message's id, or null when its external id was already stored. */
+  addMessage(conversation: Conversation, message: NewMessage): Promise<string | null>;
+  markUndelivered(conversation: Conversation, messageId: string): Promise<void>;
   setContactName(conversation: Conversation, name: string): Promise<void>;
   handOff(conversation: Conversation, reason: string): Promise<void>;
 }

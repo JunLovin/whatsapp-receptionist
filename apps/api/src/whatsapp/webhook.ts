@@ -117,7 +117,9 @@ export function whatsappReplier({ client, replyToContact, log }: ReplierDependen
     await client
       .markReadAndTyping(job.phoneNumberId, job.messageId)
       .catch((error) => log('Could not show the typing indicator.', error));
-    const { reply } = await replyToContact(job.tenantId, job.contact, { category: 'service' });
-    if (reply) await client.sendText(job.phoneNumberId, job.contact, reply);
+    await replyToContact(job.tenantId, job.contact, {
+      category: 'service',
+      deliver: (text) => client.sendText(job.phoneNumberId, job.contact, text),
+    });
   };
 }

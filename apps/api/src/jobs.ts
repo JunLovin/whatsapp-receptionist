@@ -5,6 +5,7 @@ import { cloudApiClient } from './whatsapp/cloud-api.ts';
 
 export interface ReminderDependencies {
   claimDue(): Promise<DueReminder[]>;
+  release(reminder: DueReminder): Promise<void>;
   send(reminder: DueReminder, parameters: string[]): Promise<void>;
   record(reminder: DueReminder, body: string): Promise<void>;
 }
@@ -51,6 +52,11 @@ export async function runJobs({ demoTenantId, cleanDemo, reminders, log }: JobDe
       await reminders.send(reminder, parameters);
     } catch (error) {
       log(`Could not send the reminder for appointment ${reminder.appointmentId}.`, error);
+      await reminders
+        .release(reminder)
+        .catch((releaseError) =>
+          log(`Could not release the reminder for ${reminder.appointmentId}.`, releaseError),
+        );
       continue;
     }
     await reminders
@@ -74,6 +80,7 @@ export function jobDependencies(
       client && template
         ? {
             claimDue: container.jobs.claimDueReminders,
+            release: (reminder) => container.jobs.releaseReminder(reminder.appointmentId),
             send: (reminder, parameters) =>
               client.sendTemplate(reminder.phoneNumberId, reminder.phone, {
                 name: template,

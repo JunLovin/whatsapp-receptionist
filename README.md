@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** early development. Phases 0 to 6 of 7 are done: tooling, the multi-tenant data layer, the agent, the web demo, the WhatsApp channel, the admin panel, and the jobs and metrics. Production deployment is next. See the [roadmap](ROADMAP.md).
+> **Status:** MVP complete. Try the live demo at [recepcionista.saidr.dev/demo](https://recepcionista.saidr.dev/demo). See the [roadmap](ROADMAP.md) for what comes next.
 
 ## What it does
 
@@ -130,6 +130,7 @@ The API checks every 5 minutes. An appointment gets one reminder when it starts 
 | `pnpm test`                                | Run the unit tests with Vitest                          |
 | `pnpm test:db`                             | Run the pgTAP and adapter tests against the local stack |
 | `pnpm eval`                                | Run sample conversations against the real Claude model  |
+| `pnpm tenant:create "<name>"`              | Create a business and print its id                      |
 | `pnpm whatsapp:link <id>`                  | Link a WhatsApp phone number ID to the demo clinic      |
 | `pnpm panel:invite <email> [owner\|staff]` | Give someone access to the demo clinic's panel          |
 | `pnpm db:start`                            | Start the local Supabase stack (Docker)                 |
@@ -137,6 +138,8 @@ The API checks every 5 minutes. An appointment gets one reminder when it starts 
 | `pnpm db:reset`                            | Recreate the local database from migrations and seed    |
 | `pnpm db:types`                            | Regenerate the database types used by the web app       |
 | `pnpm jobs:run`                            | Run the demo cleanup and due reminders once             |
+
+`whatsapp:link` and `panel:invite` take `--tenant <id>` for any other business. See [ONBOARDING.md](ONBOARDING.md).
 
 ## Project structure
 
@@ -155,6 +158,8 @@ supabase/
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): hexagonal design, message flow, multi-tenancy and decisions
+- [DEPLOY.md](DEPLOY.md): the first production deploy on Supabase, Railway, Vercel and Sentry
+- [ONBOARDING.md](ONBOARDING.md): a new business in under 30 minutes
 - [SPEC.md](SPEC.md): product specification
 - [ROADMAP.md](ROADMAP.md): phases and what comes after the MVP
 - [CONTRIBUTING.md](CONTRIBUTING.md): setup, branching, commits and code standards

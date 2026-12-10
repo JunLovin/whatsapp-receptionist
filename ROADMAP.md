@@ -13,7 +13,7 @@ The MVP is built in phases. Each phase ships with green tests, a clean lint and 
 | 4. WhatsApp         | Webhook, signature check, idempotency, message grouping, sending with retries                        | Done   |
 | 5. Panel            | Login, conversations and handoff, appointments, business info, settings                              | Done   |
 | 6. Jobs and metrics | Appointment reminders, demo cleanup, metrics and cost tracking                                       | Done   |
-| 7. Deploy           | Production API, web and database, domain, logs and alerts, tenant onboarding guide                   | Next   |
+| 7. Deploy           | Production API, web and database, domain, logs and alerts, tenant onboarding guide                   | Done   |
 
 ## After the MVP
 

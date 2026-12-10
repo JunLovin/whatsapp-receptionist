@@ -31,6 +31,7 @@ export function loadConfig(env = process.env) {
     port: Number(env.PORT ?? 3001),
     databaseUrl,
     webOrigin: env.WEB_ORIGIN ?? 'http://localhost:3000',
+    clientIpHeader: env.CLIENT_IP_HEADER?.toLowerCase() || null,
     demoTenantId: env.DEMO_TENANT_ID ?? DEMO_CLINIC_ID,
     demoDailyMessageLimit: dailyMessageLimit,
     whatsapp,

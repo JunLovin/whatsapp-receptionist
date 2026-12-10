@@ -71,11 +71,12 @@ apps/api/src/
   adapters/                    outbound adapters: anthropic, postgres, supabase auth
   container.ts                 wires the outbound adapters into the use case
   app.ts                       Hono app: routes and CORS
-  main.ts                      composition root: config, limits and the HTTP server
+  jobs.ts                      the 5-minute timer: demo cleanup and appointment reminders
+  main.ts                      composition root: config, limits, jobs and the HTTP server
 apps/web/src/
   app/demo/                    the simulator chat
   app/login/, app/auth/        magic-link sign-in
-  app/panel/                   the admin panel: conversations, appointments, business, settings
+  app/panel/                   the admin panel: conversations, appointments, business, metrics, settings
   lib/supabase/                Supabase clients and the generated database types
   proxy.ts                     refreshes the session and guards /panel
 apps/api/eval/                 prompt eval against the real model
@@ -112,7 +113,7 @@ The simulator calls _handle incoming message_, which records and replies in one 
   | Origins      | `WEB_ORIGIN` only                        | CORS                                             |
 
 - **Failures** of the model or the database are logged; the visitor gets a short Spanish notice, never details.
-- Demo data is not cleaned up yet: deleting demo appointments every 24 hours arrives with the jobs in Phase 6.
+- **Cleanup.** Demo visitors with no activity in 24 hours are deleted with their conversations, messages and appointments (see Jobs below).
 
 ## The agent
 
@@ -154,7 +155,7 @@ erDiagram
 The schema lives in [`supabase/migrations`](supabase/migrations) and the demo clinic in [`supabase/seed.sql`](supabase/seed.sql).
 
 - **Time:** availability rules are local `time` values read in the tenant's time zone (`weekday` 0 is Sunday, as in JavaScript and Postgres). Appointments are `timestamptz`.
-- **Money:** prices are integer cents; Meta message costs are `numeric` USD.
+- **Money:** prices are integer cents; message costs (`cost_usd` for Meta, `ai_cost_usd` for Claude) are `numeric` USD.
 - **Messages** record their `author` (`contact`, `bot`, `human`); the direction follows from it, so it is not stored separately.
 - **Hours and prices have one source:** `availability_rules` and `services`. Knowledge items hold everything else, so the two never disagree.
 - **Agent functions** live in the `private` schema, which the Data API does not expose, and only the API's database connection can run them: `search_knowledge` (Spanish full-text search, accent-insensitive, matching word prefixes), `available_slots`, `book_appointment` and `reschedule_appointment`.
@@ -199,6 +200,34 @@ The one write that goes through the API is **a reply from the owner**, because i
 
 A failed delivery stores nothing, so the panel never shows a message the customer did not get.
 
+## Jobs
+
+A timer in the API process runs every 5 minutes (and `pnpm jobs:run` runs it once):
+
+1. **Demo cleanup.** `private.clean_demo` deletes demo visitors inactive for 24 hours. Foreign keys cascade to their conversations, messages, appointments and handoffs, so no visitor data outlives a day.
+2. **Reminders**, only when `WHATSAPP_REMINDER_TEMPLATE` is set. One `update … for update skip locked … returning` claims every booked appointment that starts within 24 hours, was booked at least 24 hours before it starts and has no reminder yet; it skips demo visitors and tenants without a WhatsApp number. Then each claimed reminder is sent as a template and stored in the conversation as a `utility` message.
+   - **At most once.** The claim is written before sending. A failed send is logged and not retried: a missed reminder is better than a duplicate, and a template Meta has not approved would otherwise fail every run. Two API instances cannot claim the same row.
+   - **Rescheduling** clears `reminder_sent_at` through a trigger, whether the bot or the panel moved the appointment.
+   - **Buttons.** A tap on "Confirmar" or "Reprogramar" arrives as a `button` message and reaches the agent as that text. The stored reminder gives the agent the context.
+
+## Costs and metrics
+
+Each outbound message stores its estimated cost when it is written, so later price changes do not rewrite history.
+
+- **Meta:** `cost_usd` is the rate of the message's category (`packages/core/src/pricing.ts`: Meta's USD list rates for _Rest of Latin America_, which includes Ecuador, effective October 1, 2026). Only messages actually sent on WhatsApp carry a category; demo replies and panel replies to demo visitors cost nothing. Meta's free tiers (the first 1,000 service messages a month, utility templates inside an open window) are not deducted, so the estimate is an upper bound.
+- **Claude:** the Anthropic adapter prices each call from its usage (plain input, 5-minute cache writes at 1.25×, cache reads, output) and a per-model table. The agent adds up every call of a reply into `ai_cost_usd`. A model missing from the table records no cost rather than a wrong one.
+
+`public.panel_metrics(tenant, month)` computes the panel's numbers in SQL, for the month in the tenant's time zone. It is `security invoker`, so RLS still applies: another tenant's member gets zeros.
+
+| Metric                    | Definition                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| Conversations handled     | Conversations with a message in the month                                            |
+| Resolved without a person | Those with no handoff and no message written by a person                             |
+| Appointments by the bot   | Appointments the bot created in the month                                            |
+| Average response time     | From a customer message to the reply that directly follows it; reminders don't count |
+| Messages sent             | Messages by the bot or a person, reminders included                                  |
+| Estimated cost            | Sum of `cost_usd` and `ai_cost_usd`                                                  |
+
 ## Reliability rules
 
 | Concern                         | Approach                                                                                                     |
@@ -209,7 +238,7 @@ A failed delivery stores nothing, so the panel never shows a message the custome
 | Duplicate replies               | The reply use case answers only when the latest message is from the customer                                 |
 | Double booking                  | Enforced by the database (exclusion constraint on the time range per tenant), not only by application checks |
 | Outbound failures               | Up to 3 attempts with exponential backoff and jitter on network errors, 5xx, 429 and Meta's transient codes  |
-| 24-hour window                  | Renewed on each customer message; templates for messages outside it arrive with the reminders in Phase 6     |
+| 24-hour window                  | Renewed on each customer message; outside it only the approved reminder template is sent                     |
 | Off-topic and medical questions | System prompt rules, sample-conversation tests, and `pnpm eval` against the real model                       |
 
 ## Decision log
@@ -275,3 +304,7 @@ A WhatsApp message is stored by one use case and answered by another. Storing mu
 ### 15. RLS as the panel's API
 
 The panel reads and writes through Supabase with the user's own session instead of calling endpoints on the API. The policies written in Phase 1 already say who may touch what, so every CRUD screen needs no endpoint, no extra authorization code and no second copy of the rules. The cost is that panel logic lives in Server Actions next to the pages rather than in the core; that is acceptable for plain CRUD. Anything with a side effect outside the database (sending on WhatsApp) still goes through the API and the core.
+
+### 16. Jobs on a timer in the API, not pg_cron
+
+Reminders need the WhatsApp token, which only the API holds, so at least one job has to run in the API. Running the demo cleanup on the same timer keeps a single mechanism to operate and test, instead of splitting jobs between pg_cron and the API. The claim with `skip locked` keeps it safe if more than one instance ever runs. The cost: jobs do not run while the API is down; the next pass catches up, because reminders look 24 hours ahead and the cleanup has no deadline.

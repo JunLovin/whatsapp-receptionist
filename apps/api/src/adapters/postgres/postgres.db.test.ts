@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { NotFoundError, SlotUnavailableError } from '@receptionist/core';
+import { META_MESSAGE_USD, NotFoundError, SlotUnavailableError } from '@receptionist/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { postgresAppointments } from './appointments.ts';
 import { postgresBusiness } from './business.ts';
 import { postgresConversations } from './conversations.ts';
 import { connect } from './database.ts';
+import { postgresJobs } from './jobs.ts';
 import { postgresUsage } from './usage.ts';
 
 const sql = connect(
@@ -14,6 +15,7 @@ const business = postgresBusiness(sql);
 const appointments = postgresAppointments(sql);
 const conversations = postgresConversations(sql);
 const usage = postgresUsage(sql);
+const jobs = postgresJobs(sql);
 
 const tenantId = randomUUID();
 const serviceId = randomUUID();
@@ -107,9 +109,16 @@ describe('postgres appointments and conversations', () => {
     await conversations.addMessage(first, {
       author: 'bot',
       body: 'cuatro',
+      category: 'service',
       inputTokens: 12,
       outputTokens: 3,
+      costUsd: 0.0002,
     });
+    const [stored] = await sql`
+      select cost_usd::float as meta, ai_cost_usd::float as ai from public.messages
+      where conversation_id = ${first.id} and author = 'bot'
+    `;
+    expect(stored).toEqual({ meta: META_MESSAGE_USD.service, ai: 0.0002 });
 
     expect(await conversations.recentMessages(first, 2)).toEqual([
       { author: 'contact', body: 'tres' },
@@ -204,5 +213,59 @@ describe('postgres tenant lookup', () => {
 
     expect(await business.tenantIdByPhoneNumberId(phoneNumberId)).toBe(tenantId);
     expect(await business.tenantIdByPhoneNumberId('unknown')).toBeNull();
+  });
+});
+
+describe('postgres jobs', () => {
+  it('claims each due reminder once, skipping demo visitors and late bookings', async () => {
+    await sql`
+      update public.tenants set whatsapp_phone_number_id = ${randomUUID()} where id = ${tenantId}
+    `;
+    const [customer, visitor] = await sql<{ id: string }[]>`
+      insert into public.contacts (tenant_id, phone, name)
+      values (${tenantId}, '593990000201', 'Luis Pérez'), (${tenantId}, 'demo:jobs', null)
+      returning id
+    `;
+    const book = (contactId: string | undefined, hoursAhead: number, bookedHoursAgo: number) => sql`
+      insert into public.appointments
+        (tenant_id, contact_id, service_id, starts_at, ends_at, created_by, created_at)
+      values (
+        ${tenantId}, ${contactId ?? ''}, ${serviceId},
+        now() + make_interval(hours => ${hoursAhead}),
+        now() + make_interval(hours => ${hoursAhead + 1}),
+        'bot', now() - make_interval(hours => ${bookedHoursAgo})
+      )
+      returning id
+    `;
+    const [due] = await book(customer?.id, 20, 48);
+    await book(customer?.id, 22, 1);
+    await book(visitor?.id, 18, 48);
+    await book(customer?.id, 30, 48);
+
+    const claimed = (await jobs.claimDueReminders()).filter((r) => r.tenantId === tenantId);
+    const again = (await jobs.claimDueReminders()).filter((r) => r.tenantId === tenantId);
+
+    expect(claimed).toEqual([
+      expect.objectContaining({
+        appointmentId: due?.id,
+        phone: '593990000201',
+        contactName: 'Luis Pérez',
+        service: 'Limpieza dental',
+        timeZone: 'America/Guayaquil',
+      }),
+    ]);
+    expect(again).toEqual([]);
+  });
+
+  it('cleans up only stale demo visitors', async () => {
+    await sql`
+      insert into public.contacts (tenant_id, phone, created_at)
+      values (${tenantId}, 'demo:stale', now() - interval '2 days')
+    `;
+
+    expect(await jobs.cleanDemo(tenantId)).toBe(1);
+    const left =
+      await sql`select phone from public.contacts where tenant_id = ${tenantId} and phone like 'demo:%'`;
+    expect(left.map((row) => row.phone)).not.toContain('demo:stale');
   });
 });

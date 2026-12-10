@@ -1,4 +1,9 @@
-import type { Conversation, Conversations, StoredMessage } from '@receptionist/core';
+import {
+  type Conversation,
+  type Conversations,
+  META_MESSAGE_USD,
+  type StoredMessage,
+} from '@receptionist/core';
 import { type Sql, toDomainError } from './database.ts';
 
 export function postgresConversations(sql: Sql): Conversations {
@@ -66,13 +71,15 @@ export function postgresConversations(sql: Sql): Conversations {
       return sql.begin(async (tx) => {
         const inserted = await tx`
           insert into public.messages (
-            tenant_id, conversation_id, author, body, wa_message_id, category,
-            input_tokens, output_tokens
+            tenant_id, conversation_id, author, body, wa_message_id, category, cost_usd,
+            input_tokens, output_tokens, ai_cost_usd
           )
           values (
             ${conversation.tenantId}, ${conversation.id}, ${message.author}, ${message.body},
             ${message.externalId ?? null}, ${message.category ?? null},
-            ${message.inputTokens ?? null}, ${message.outputTokens ?? null}
+            ${message.category ? META_MESSAGE_USD[message.category] : null},
+            ${message.inputTokens ?? null}, ${message.outputTokens ?? null},
+            ${message.costUsd ?? null}
           )
           on conflict (wa_message_id) do nothing
           returning id

@@ -93,18 +93,18 @@ export function createReceptionist(deps: ReceptionistDependencies) {
     tenantId: string,
     conversationId: string,
     text: string,
-    deliver: (contact: Omit<ConversationContact, 'conversation'>) => Promise<void>,
+    deliver: (contact: Omit<ConversationContact, 'conversation'>) => Promise<boolean>,
   ) {
     const found = await deps.conversations.find(tenantId, conversationId);
     if (!found) throw new NotFoundError(`Conversation ${conversationId} not found.`);
     const { conversation, ...contact } = found;
 
-    await deliver(contact);
+    const sent = await deliver(contact);
     if (conversation.status === 'bot') await deps.conversations.takeOver(conversation);
     await deps.conversations.addMessage(conversation, {
       author: 'human',
       body: text,
-      category: 'service',
+      category: sent ? 'service' : undefined,
     });
   }
 

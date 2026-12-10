@@ -30,6 +30,7 @@ export type Database = {
           created_by: Database['public']['Enums']['appointment_creator'];
           ends_at: string;
           id: string;
+          reminder_sent_at: string | null;
           service_id: string;
           starts_at: string;
           status: Database['public']['Enums']['appointment_status'];
@@ -42,6 +43,7 @@ export type Database = {
           created_by: Database['public']['Enums']['appointment_creator'];
           ends_at: string;
           id?: string;
+          reminder_sent_at?: string | null;
           service_id: string;
           starts_at: string;
           status?: Database['public']['Enums']['appointment_status'];
@@ -53,6 +55,7 @@ export type Database = {
           created_by?: Database['public']['Enums']['appointment_creator'];
           ends_at?: string;
           id?: string;
+          reminder_sent_at?: string | null;
           service_id?: string;
           starts_at?: string;
           status?: Database['public']['Enums']['appointment_status'];
@@ -311,6 +314,7 @@ export type Database = {
       };
       messages: {
         Row: {
+          ai_cost_usd: number | null;
           author: Database['public']['Enums']['message_author'];
           body: string;
           category: Database['public']['Enums']['message_category'] | null;
@@ -325,6 +329,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          ai_cost_usd?: number | null;
           author: Database['public']['Enums']['message_author'];
           body: string;
           category?: Database['public']['Enums']['message_category'] | null;
@@ -338,6 +343,7 @@ export type Database = {
           wa_message_id?: string | null;
         };
         Update: {
+          ai_cost_usd?: number | null;
           author?: Database['public']['Enums']['message_author'];
           body?: string;
           category?: Database['public']['Enums']['message_category'] | null;
@@ -478,7 +484,18 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      panel_metrics: {
+        Args: { p_month: string; p_tenant_id: string };
+        Returns: {
+          ai_cost_usd: number;
+          avg_response_seconds: number;
+          bot_appointments: number;
+          conversations: number;
+          messages_sent: number;
+          meta_cost_usd: number;
+          resolved_by_bot: number;
+        }[];
+      };
     };
     Enums: {
       appointment_creator: 'bot' | 'human';

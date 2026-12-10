@@ -17,6 +17,7 @@
     "eval": "pnpm --filter @receptionist/api eval",
     "whatsapp:link": "pnpm --filter @receptionist/api whatsapp:link",
     "panel:invite": "pnpm --filter @receptionist/api panel:invite",
+    "jobs:run": "pnpm --filter @receptionist/api jobs:run",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",

@@ -43,7 +43,8 @@ values
   ('aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-5555-4000-8000-000000000002', 'contact', 'Quiero hablar', null, null, null, '2026-11-12 15:00:00'),
   ('aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-5555-4000-8000-000000000002', 'bot', 'Te paso', 'service', 0.004, 0.003, '2026-11-12 15:00:20'),
   ('aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-5555-4000-8000-000000000002', 'human', 'Hola, soy Ana', 'service', 0.004, null, '2026-11-12 15:05:00'),
-  ('aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-5555-4000-8000-000000000001', 'contact', 'Diciembre', null, null, null, '2026-12-02 10:00:00');
+  ('aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-5555-4000-8000-000000000001', 'contact', 'Diciembre', null, null, null, '2026-12-02 10:00:00'),
+  ('aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-5555-4000-8000-000000000001', 'bot', 'Recordatorio', 'utility', 0.0113, null, '2026-12-03 10:00:00');
 
 insert into public.handoffs (tenant_id, conversation_id, reason)
 values ('aaaaaaaa-0000-4000-8000-000000000000', 'aaaaaaaa-5555-4000-8000-000000000002', 'Pidió una persona');
@@ -67,8 +68,8 @@ select results_eq(
 select results_eq(
   $$ select conversations, messages_sent, avg_response_seconds
      from public.panel_metrics('aaaaaaaa-0000-4000-8000-000000000000', '2026-12-01') $$,
-  $$ values (1, 0, null::numeric) $$,
-  'a month with no replies has no average response time'
+  $$ values (1, 1, null::numeric) $$,
+  'a reminder is sent but is not a reply'
 );
 
 update public.appointments set starts_at = '2026-11-20 16:00', ends_at = '2026-11-20 16:30'

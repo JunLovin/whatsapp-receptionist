@@ -69,6 +69,7 @@ as $$
     select
       message.conversation_id,
       message.author,
+      message.category,
       message.created_at,
       message.cost_usd,
       message.ai_cost_usd,
@@ -105,7 +106,9 @@ as $$
     (
       select round(avg(extract(epoch from created_at - previous_at)), 1)
       from month_messages
-      where author <> 'contact' and previous_author = 'contact'
+      where author <> 'contact'
+        and previous_author = 'contact'
+        and coalesce(category, 'service') = 'service'
     ),
     (select count(*)::int from month_messages where author <> 'contact'),
     (select coalesce(sum(cost_usd), 0) from month_messages),

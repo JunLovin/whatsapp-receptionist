@@ -6,16 +6,18 @@ import { type WhatsAppDependencies, whatsappRoutes } from './whatsapp/webhook.ts
 
 export interface AppDependencies {
   webOrigin: string;
-  demo: DemoDependencies;
+  demo?: DemoDependencies | null;
   whatsapp?: WhatsAppDependencies | null;
   panel?: PanelDependencies | null;
 }
 
 export function createApp({ webOrigin, demo, whatsapp, panel }: AppDependencies) {
-  const app = new Hono()
-    .get('/health', (c) => c.json({ status: 'ok' }))
-    .use('/demo/*', cors({ origin: webOrigin, allowMethods: ['POST'] }))
-    .route('/demo', demoRoutes(demo));
+  const app = new Hono().get('/health', (c) => c.json({ status: 'ok' }));
+  if (demo) {
+    app
+      .use('/demo/*', cors({ origin: webOrigin, allowMethods: ['POST'] }))
+      .route('/demo', demoRoutes(demo));
+  }
   if (whatsapp) app.route('/webhooks/whatsapp', whatsappRoutes(whatsapp));
   if (panel) {
     app

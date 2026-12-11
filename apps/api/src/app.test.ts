@@ -32,6 +32,14 @@ function setup(overrides: Partial<DemoDependencies> = {}) {
   return { app, send, handleIncomingMessage };
 }
 
+describe('without the demo', () => {
+  it('has no demo route', async () => {
+    const app = createApp({ webOrigin: WEB_ORIGIN });
+
+    expect((await app.request('/demo/messages', { method: 'POST' })).status).toBe(404);
+  });
+});
+
 describe('GET /health', () => {
   it('reports the service is up', async () => {
     const res = await setup().app.request('/health');

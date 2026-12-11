@@ -14,32 +14,24 @@ Replace the domains with yours if you fork the project. Plan on about an hour, m
 ## 1. Supabase
 
 1. Create a project in a South America region (São Paulo is the closest to Ecuador). Save the database password.
-2. Apply the migrations from your machine:
+2. Copy the **session pooler** connection string from _Connect_ (port 5432, IPv4) and put your database password in it, [percent-encoded](https://developer.mozilla.org/en-US/docs/Glossary/Percent-encoding) if it has special characters. The direct URL is IPv6 only, and most home networks and GitHub's runners have no IPv6.
+3. Apply the migrations and load the demo clinic once:
 
    ```bash
-   pnpm exec supabase login
-   pnpm exec supabase db push --remote=<project-ref>
-   ```
-
-   `<project-ref>` is the id in the project's URL.
-3. Load the demo clinic once. Copy the **session pooler** connection string from _Connect_ (port 5432, IPv4) and run:
-
-   ```bash
+   pnpm exec supabase db push --remote="<session pooler URL>"
    psql "<session pooler URL>" -f supabase/seed.sql
    ```
 4. In _Authentication → URL Configuration_:
    - **Site URL:** `https://recepcionista.saidr.dev`
    - **Redirect URLs:** `https://recepcionista.saidr.dev/auth/callback`
 5. In _Authentication → Emails → SMTP Settings_, set a custom SMTP server (for example [Resend](https://resend.com)). Supabase's built-in email sends only a few messages an hour, which is not enough for sign-in links.
-6. In the GitHub repository's _Settings → Secrets and variables → Actions_, add:
+6. In the GitHub repository's _Settings → Secrets and variables → Actions_, add the secret `SUPABASE_DB_URL` with the session pooler URL from step 2, or from the terminal:
 
-   | Secret                  | Value                                                          |
-   | ----------------------- | -------------------------------------------------------------- |
-   | `SUPABASE_ACCESS_TOKEN` | A personal token from _supabase.com → Account → Access Tokens_ |
-   | `SUPABASE_PROJECT_REF`  | The project ref                                                |
-   | `SUPABASE_DB_PASSWORD`  | The database password                                          |
+   ```bash
+   gh secret set SUPABASE_DB_URL
+   ```
 
-   From now on the **Database** workflow applies new migrations on every push to `main`. Without these secrets it skips with a notice.
+   From now on the **Database** workflow applies new migrations on every push to `main`. Without the secret it skips with a notice.
 
 ## 2. Sentry
 

@@ -2,6 +2,8 @@ import type { LanguageModel, ModelMessage, ModelTurn } from '@receptionist/core'
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const MAX_OUTPUT_TOKENS = 4096;
+const RETRYABLE_STATUSES = new Set([429, 500, 503]);
+const MAX_RETRIES = 2;
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
 
@@ -49,6 +51,7 @@ export interface GeminiOptions {
   apiKey: string;
   model?: string;
   fetch?: typeof fetch;
+  retryDelayMs?: number;
 }
 
 export class GeminiApiError extends Error {
@@ -64,10 +67,11 @@ export function geminiLanguageModel({
   apiKey,
   model = DEFAULT_GEMINI_MODEL,
   fetch: send = fetch,
+  retryDelayMs = 1000,
 }: GeminiOptions): LanguageModel {
   return {
     async respond({ system, context, tools, messages }) {
-      const response = await send(`${API_BASE}/models/${model}:generateContent`, {
+      const request = {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
@@ -86,15 +90,19 @@ export function geminiLanguageModel({
             : undefined,
           generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
         }),
-      });
-
-      const data = (await response.json().catch(() => ({}))) as GenerateContentResponse & {
-        error?: { message?: string };
       };
-      if (!response.ok) {
-        throw new GeminiApiError(response.status, data.error?.message ?? response.statusText);
+
+      for (let attempt = 0; ; attempt++) {
+        const response = await send(`${API_BASE}/models/${model}:generateContent`, request);
+        const data = (await response.json().catch(() => ({}))) as GenerateContentResponse & {
+          error?: { message?: string };
+        };
+        if (response.ok) return toTurn(data);
+        if (!RETRYABLE_STATUSES.has(response.status) || attempt === MAX_RETRIES) {
+          throw new GeminiApiError(response.status, data.error?.message ?? response.statusText);
+        }
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs * 2 ** attempt));
       }
-      return toTurn(data);
     },
   };
 }

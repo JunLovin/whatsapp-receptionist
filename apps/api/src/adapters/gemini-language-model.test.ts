@@ -164,11 +164,38 @@ describe('geminiLanguageModel', () => {
     ]);
   });
 
-  it('throws a typed error on a failed request', async () => {
-    const { send } = fakeFetch({ error: { message: 'quota' } }, 429);
-    const model = geminiLanguageModel({ apiKey: 'k', fetch: send });
+  it('retries while Gemini is overloaded', async () => {
+    const statuses = [503, 200];
+    const send = (async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: 'Hola' }] }, finishReason: 'STOP' }],
+        }),
+        { status: statuses.shift() },
+      )) as unknown as typeof fetch;
+    const model = geminiLanguageModel({ apiKey: 'k', fetch: send, retryDelayMs: 0 });
+
+    const turn = await model.respond(request([{ role: 'user', text: 'hola' }]));
+
+    expect(turn.blocks).toEqual([{ type: 'text', text: 'Hola' }]);
+    expect(statuses).toEqual([]);
+  });
+
+  it('throws a typed error once the retries run out', async () => {
+    const { send, calls } = fakeFetch({ error: { message: 'quota' } }, 429);
+    const model = geminiLanguageModel({ apiKey: 'k', fetch: send, retryDelayMs: 0 });
     await expect(model.respond(request([{ role: 'user', text: 'hola' }]))).rejects.toBeInstanceOf(
       GeminiApiError,
     );
+    expect(calls).toHaveLength(3);
+  });
+
+  it('does not retry a bad request', async () => {
+    const { send, calls } = fakeFetch({ error: { message: 'bad' } }, 400);
+    const model = geminiLanguageModel({ apiKey: 'k', fetch: send, retryDelayMs: 0 });
+    await expect(model.respond(request([{ role: 'user', text: 'hola' }]))).rejects.toBeInstanceOf(
+      GeminiApiError,
+    );
+    expect(calls).toHaveLength(1);
   });
 });

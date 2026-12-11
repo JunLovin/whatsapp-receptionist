@@ -16,21 +16,15 @@ jobs:
   migrate:
     runs-on: ubuntu-latest
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
       - name: Skip without production secrets
-        if: env.SUPABASE_PROJECT_REF == ''
-        run: echo "::notice::Production database secrets are not set; no migrations were applied."
-      - if: env.SUPABASE_PROJECT_REF != ''
+        if: env.SUPABASE_DB_URL == ''
+        run: echo "::notice::SUPABASE_DB_URL is not set; no migrations were applied."
+      - if: env.SUPABASE_DB_URL != ''
         uses: actions/checkout@v7
-      - if: env.SUPABASE_PROJECT_REF != ''
+      - if: env.SUPABASE_DB_URL != ''
         uses: ./.github/actions/setup
       - name: Apply migrations
-        if: env.SUPABASE_PROJECT_REF != ''
-        run: >
-          pnpm exec supabase db push
-          --remote="$SUPABASE_PROJECT_REF"
-          --password "$SUPABASE_DB_PASSWORD"
-          --yes
+        if: env.SUPABASE_DB_URL != ''
+        run: pnpm exec supabase db push --remote="$SUPABASE_DB_URL" --yes

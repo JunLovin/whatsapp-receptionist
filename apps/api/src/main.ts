@@ -84,17 +84,19 @@ const stopJobs = startJobs(() => runJobs(jobs), JOBS_EVERY_MS);
 
 const app = createApp({
   webOrigin: config.webOrigin,
-  demo: {
-    tenantId: config.demoTenantId,
-    dailyMessageLimit: config.demoDailyMessageLimit,
-    handleIncomingMessage: container.receptionist.handleIncomingMessage,
-    messagesToday: container.usage.contactMessagesToday,
-    allow: createRateLimiter([
-      { max: 10, windowMs: MINUTE },
-      { max: 60, windowMs: 24 * 60 * MINUTE },
-    ]),
-    clientIp: clientIp(config.clientIpHeader, (c) => getConnInfo(c).remote.address),
-  },
+  demo: config.demoEnabled
+    ? {
+        tenantId: config.demoTenantId,
+        dailyMessageLimit: config.demoDailyMessageLimit,
+        handleIncomingMessage: container.receptionist.handleIncomingMessage,
+        messagesToday: container.usage.contactMessagesToday,
+        allow: createRateLimiter([
+          { max: 10, windowMs: MINUTE },
+          { max: 60, windowMs: 24 * 60 * MINUTE },
+        ]),
+        clientIp: clientIp(config.clientIpHeader, (c) => getConnInfo(c).remote.address),
+      }
+    : null,
   whatsapp: config.whatsapp && dispatcher && whatsapp(config.whatsapp, dispatcher),
   panel: config.supabase && panel(config.supabase),
 });

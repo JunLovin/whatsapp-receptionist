@@ -24,7 +24,7 @@ const log = createLog({
 });
 
 const config = loadConfig();
-const container = createContainer({ databaseUrl: config.databaseUrl });
+const container = createContainer({ databaseUrl: config.databaseUrl, gemini: config.gemini });
 
 const dispatcher =
   config.whatsapp &&
@@ -88,7 +88,7 @@ const app = createApp({
     ? {
         tenantId: config.demoTenantId,
         dailyMessageLimit: config.demoDailyMessageLimit,
-        handleIncomingMessage: container.receptionist.handleIncomingMessage,
+        handleIncomingMessage: container.demoReceptionist.handleIncomingMessage,
         messagesToday: container.usage.contactMessagesToday,
         allow: createRateLimiter([
           { max: 10, windowMs: MINUTE },

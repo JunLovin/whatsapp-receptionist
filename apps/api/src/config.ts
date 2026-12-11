@@ -27,6 +27,10 @@ export function loadConfig(env = process.env) {
       ? { url: env.SUPABASE_URL, secretKey: env.SUPABASE_SECRET_KEY }
       : null;
 
+  const gemini = env.GEMINI_API_KEY
+    ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined }
+    : null;
+
   return {
     port: Number(env.PORT ?? 3001),
     databaseUrl,
@@ -37,5 +41,6 @@ export function loadConfig(env = process.env) {
     demoDailyMessageLimit: dailyMessageLimit,
     whatsapp,
     supabase,
+    gemini,
   };
 }

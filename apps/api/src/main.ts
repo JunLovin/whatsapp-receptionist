@@ -24,7 +24,7 @@ const log = createLog({
 });
 
 const config = loadConfig();
-const container = createContainer({ databaseUrl: config.databaseUrl });
+const container = createContainer({ databaseUrl: config.databaseUrl, gemini: config.gemini });
 
 const dispatcher =
   config.whatsapp &&

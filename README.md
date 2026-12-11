@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** MVP complete. Try the live demo at [recepcionista.saidr.dev/demo](https://recepcionista.saidr.dev/demo). See the [roadmap](ROADMAP.md) for what comes next.
+> **Status:** MVP complete. The demo runs on your own machine only: see [Try the demo](#try-the-demo). See the [roadmap](ROADMAP.md) for what comes next.
 
 ## What it does
 
@@ -76,7 +76,7 @@ The agent calls the Claude API. To run it against the real model, set `ANTHROPIC
 2. `pnpm dev`.
 3. Open http://localhost:3000/demo and write to the clinic: ask for prices or opening hours, book an appointment, move or cancel it, or ask for a person.
 
-The demo is rate limited per IP (10 messages a minute, 60 a day) and capped at `DEMO_DAILY_MESSAGE_LIMIT` customer messages a day overall.
+The demo is off in production (`NODE_ENV=production`): the API has no `/demo` route and the web page returns 404, so nobody can spend the Claude budget for free. Locally it is rate limited per IP (10 messages a minute, 60 a day) and capped at `DEMO_DAILY_MESSAGE_LIMIT` customer messages a day overall.
 
 ### Open the panel
 
@@ -146,7 +146,7 @@ The API checks every 5 minutes. An appointment gets one reminder (a failed send 
 ```
 apps/
   api/          Hono server: webhook, simulator endpoint, adapters, composition root
-  web/          Next.js: admin panel and public demo
+  web/          Next.js: admin panel and local demo
 packages/
   core/         Domain, use cases, ports and the agent
 supabase/

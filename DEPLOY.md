@@ -65,14 +65,12 @@ The SDKs send only the error and its stack trace: user data, headers, bodies, co
    | `SUPABASE_URL`                        | `https://<project-ref>.supabase.co`                                                  |
    | `SUPABASE_SECRET_KEY`                 | _Project Settings → API Keys_, a secret key                                          |
    | `WEB_ORIGIN`                          | `https://recepcionista.saidr.dev`                                                    |
-   | `CLIENT_IP_HEADER`                    | `x-real-ip`, the header Railway's edge sets to the visitor's IP                      |
    | `SENTRY_DSN`                          | The API project's DSN                                                                |
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `30`: time between `SIGTERM` and `SIGKILL`; the API needs up to 20 to finish replies |
    | `WHATSAPP_ACCESS_TOKEN`               | The system user token (step 5)                                                       |
    | `WHATSAPP_APP_SECRET`                 | _App settings → Basic → App secret_                                                  |
    | `WHATSAPP_VERIFY_TOKEN`               | A random string you choose                                                           |
    | `WHATSAPP_REMINDER_TEMPLATE`          | `appointment_reminder`, once Meta approves it (step 5)                               |
-   | `DEMO_DAILY_MESSAGE_LIMIT`            | Optional, default `1000`                                                             |
 
    Railway sets `PORT` itself.
 
@@ -108,27 +106,16 @@ The local setup in the [README](README.md#connect-whatsapp) uses a temporary tok
 ## 6. Check it
 
 1. `curl https://api.recepcionista.saidr.dev/health` answers `{"status":"ok"}`.
-2. Open `https://recepcionista.saidr.dev/demo` and book an appointment with the bot.
-3. Give yourself access to the demo clinic (see [Run the scripts against production](ONBOARDING.md#run-the-scripts-against-production)), then sign in at `/login`.
-4. Write to a linked WhatsApp number and get an answer.
-5. Send a test error to the API's Sentry project:
+2. Give yourself access to the demo clinic (see [Run the scripts against production](ONBOARDING.md#run-the-scripts-against-production)), then sign in at `/login`.
+3. Write to a linked WhatsApp number and get an answer.
+4. Send a test error to the API's Sentry project:
 
    ```bash
    cd apps/api
    SENTRY_DSN=<api dsn> node --import ./src/instrument.ts --input-type=module \
      -e "import * as Sentry from '@sentry/node'; Sentry.captureException(new Error('Sentry test')); await Sentry.flush(3000);"
    ```
-6. Check that a visitor cannot fake their IP to dodge the demo rate limit (10 messages a minute). Send 11 demo messages at once, each with a different fake header:
-
-   ```bash
-   for i in $(seq 1 11); do
-     curl -s -o /dev/null -w "%{http_code}\n" https://api.recepcionista.saidr.dev/demo/messages \
-       -H "content-type: application/json" -H "x-real-ip: 198.51.100.$i" \
-       -d '{"sessionId":"9f1c2b3a-4d5e-4f60-8a71-b2c3d4e5f601","text":"Hola"}' &
-   done; wait
-   ```
-
-   One answer must be `429`. If all eleven are `200`, Railway passed the fake header through and the API needs another way to read the client IP.
+5. Check that the demo is off: `curl -X POST https://api.recepcionista.saidr.dev/demo/messages` answers `404`, and `https://recepcionista.saidr.dev/demo` shows the not found page.
 
 ## Day to day
 

@@ -18,15 +18,18 @@ export function createContainer({ databaseUrl, model, gemini }: ContainerOptions
   const sql = connect(databaseUrl);
   const business = postgresBusiness(sql);
   const conversations = postgresConversations(sql);
-  const receptionist = createReceptionist({
-    model: model ?? (gemini ? geminiLanguageModel(gemini) : anthropicLanguageModel()),
-    business,
-    appointments: postgresAppointments(sql),
-    conversations,
-    now: () => new Date(),
-  });
+  const receptionistWith = (languageModel: LanguageModel) =>
+    createReceptionist({
+      model: languageModel,
+      business,
+      appointments: postgresAppointments(sql),
+      conversations,
+      now: () => new Date(),
+    });
+  const receptionist = receptionistWith(model ?? anthropicLanguageModel());
   return {
     receptionist,
+    demoReceptionist: gemini ? receptionistWith(geminiLanguageModel(gemini)) : receptionist,
     business,
     conversations,
     jobs: postgresJobs(sql),

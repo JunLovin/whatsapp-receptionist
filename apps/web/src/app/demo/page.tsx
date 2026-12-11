@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { demoEnabled } from '@/lib/demo';
 import { DemoChat } from './demo-chat';
 
 export const metadata: Metadata = {
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default function DemoPage() {
-  if (process.env.NODE_ENV === 'production') notFound();
+  if (!demoEnabled) notFound();
   return (
     <main className="flex min-h-dvh justify-center bg-stone-200 sm:py-6">
       <DemoChat />

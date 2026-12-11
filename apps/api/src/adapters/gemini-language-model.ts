@@ -1,6 +1,5 @@
 import type { LanguageModel, ModelMessage, ModelTurn } from '@receptionist/core';
 
-// Gemini REST API (generateContent). Used for the free demo; Claude stays the default for clients.
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const MAX_OUTPUT_TOKENS = 4096;
 
@@ -38,7 +37,6 @@ interface GenerateContentResponse {
 interface GeminiCall {
   id: string;
   name: string;
-  // Gemini gave the id; it expects it back on the result.
   native: boolean;
 }
 
@@ -49,7 +47,6 @@ interface GeminiRaw {
 
 export interface GeminiOptions {
   apiKey: string;
-  // Overrides the model stored on the tenant, which names a Claude model.
   model?: string;
   fetch?: typeof fetch;
 }
@@ -130,7 +127,6 @@ export function toTurn(data: GenerateContentResponse): ModelTurn {
     usage: {
       inputTokens: usage.promptTokenCount ?? 0,
       outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
-      // The free tier has no cost; the demo runs on it.
       costUsd: 0,
     },
     // The parts go back unchanged on the next turn, which keeps Gemini's thought signatures.

@@ -66,6 +66,8 @@ The SDKs send only the error and its stack trace: user data, headers, bodies, co
    | `SUPABASE_SECRET_KEY`                 | _Project Settings → API Keys_, a secret key                                          |
    | `WEB_ORIGIN`                          | `https://recepcionista.saidr.dev`                                                    |
    | `SENTRY_DSN`                          | The API project's DSN                                                                |
+   | `GEMINI_API_KEY`                      | Optional: a key from Google AI Studio. Turns on the public demo, which runs on it    |
+   | `CLIENT_IP_HEADER`                    | With the demo on: `x-real-ip`, the header Railway's edge sets to the visitor's IP    |
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | `30`: time between `SIGTERM` and `SIGKILL`; the API needs up to 20 to finish replies |
    | `WHATSAPP_ACCESS_TOKEN`               | The system user token (step 5)                                                       |
    | `WHATSAPP_APP_SECRET`                 | _App settings → Basic → App secret_                                                  |
@@ -85,6 +87,7 @@ The SDKs send only the error and its stack trace: user data, headers, bodies, co
    | `NEXT_PUBLIC_SUPABASE_URL`             | `https://<project-ref>.supabase.co`            |
    | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | _Project Settings → API Keys_, publishable key |
    | `NEXT_PUBLIC_SENTRY_DSN`               | The web project's DSN                          |
+   | `NEXT_PUBLIC_DEMO_ENABLED`             | `true` only if the API has `GEMINI_API_KEY`    |
 
 3. Add the domain `recepcionista.saidr.dev` and the DNS record Vercel shows.
 
@@ -115,7 +118,7 @@ The local setup in the [README](README.md#connect-whatsapp) uses a temporary tok
    SENTRY_DSN=<api dsn> node --import ./src/instrument.ts --input-type=module \
      -e "import * as Sentry from '@sentry/node'; Sentry.captureException(new Error('Sentry test')); await Sentry.flush(3000);"
    ```
-5. Check that the demo is off: `curl -X POST https://api.recepcionista.saidr.dev/demo/messages` answers `404`, and `https://recepcionista.saidr.dev/demo` shows the not found page.
+5. Without Gemini, check that the demo is off: `curl -X POST https://api.recepcionista.saidr.dev/demo/messages` answers `404`, and `https://recepcionista.saidr.dev/demo` shows the not found page. With Gemini, open `/demo` and book an appointment, then check that a visitor cannot fake their IP: send 11 demo messages at once, each with a different `x-real-ip` header; one must answer `429`.
 
 ## Day to day
 

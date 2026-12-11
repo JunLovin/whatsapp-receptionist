@@ -27,15 +27,20 @@ export function loadConfig(env = process.env) {
       ? { url: env.SUPABASE_URL, secretKey: env.SUPABASE_SECRET_KEY }
       : null;
 
+  const gemini = env.GEMINI_API_KEY
+    ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined }
+    : null;
+
   return {
     port: Number(env.PORT ?? 3001),
     databaseUrl,
     webOrigin: env.WEB_ORIGIN ?? 'http://localhost:3000',
     clientIpHeader: env.CLIENT_IP_HEADER?.toLowerCase() || null,
-    demoEnabled: env.NODE_ENV !== 'production',
+    demoEnabled: env.NODE_ENV !== 'production' || gemini !== null,
     demoTenantId: env.DEMO_TENANT_ID ?? DEMO_CLINIC_ID,
     demoDailyMessageLimit: dailyMessageLimit,
     whatsapp,
     supabase,
+    gemini,
   };
 }

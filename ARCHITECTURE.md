@@ -26,7 +26,7 @@ flowchart LR
   PANEL -- actions --> IN
 ```
 
-One agent serves two channels: WhatsApp in production and a web simulator that only runs in development. The agent never knows which channel a message came from.
+One agent serves two channels: WhatsApp in production and a web simulator for development and the public demo. The agent never knows which channel a message came from.
 
 ## Hexagonal architecture
 
@@ -99,7 +99,7 @@ The simulator calls _handle incoming message_, which records and replies in one 
 
 ## The simulator
 
-`/demo` in the web app is a chat in the style of a messaging app that talks to the real agent and the demo clinic through `POST /demo/messages` on the API. It is development only: with `NODE_ENV=production` the API registers no `/demo` route and the page returns 404 (decision #18).
+`/demo` in the web app is a chat in the style of a messaging app that talks to the real agent and the demo clinic through `POST /demo/messages` on the API. In production it runs on Gemini or not at all (decision #18).
 
 - **Sessions as contacts.** The browser keeps a random session id (and the chat) in `localStorage`. The API maps it to the contact `demo:<sessionId>` of the demo tenant, so no personal data is involved. "Nueva conversación" simply starts a new id.
 - **Handoffs.** The use case returns `{ reply, handedOff }`. Once a conversation is handed off, the chat says nobody will answer in the demo and offers a new conversation.
@@ -240,7 +240,7 @@ Each outbound message stores its estimated cost when it is written, so later pri
 
 - **Order.** Railway waits for CI, so the API starts after the migrations. Vercel does not wait, so migrations stay additive: a column is added in one release and used in the next.
 - **Shutdown.** On `SIGTERM` the API stops accepting requests and the job timer, sends the replies still waiting in their grouping window, waits up to 20 seconds for running ones, closes the pool and exits. Railway's draining time is set above that.
-- **Client IP.** Behind Railway's proxy the socket address is the proxy's. `CLIENT_IP_HEADER=x-real-ip` makes the demo rate limit read the visitor's IP from the header Railway's edge sets. Without it, the socket address is used. Production serves no demo, so it only matters when the demo runs behind a proxy.
+- **Client IP.** Behind Railway's proxy the socket address is the proxy's. `CLIENT_IP_HEADER=x-real-ip` makes the demo rate limit read the visitor's IP from the header Railway's edge sets. Without it, the socket address is used. It matters only when the public demo is on.
 - **Errors.** `log()` in `main.ts` reports every logged failure (replies, webhooks, jobs) to Sentry; Hono route errors and Next.js server and client errors are reported too. Only the error and its stack are sent: Sentry's collection of user data, headers, bodies and variables is off, so message text and phone numbers stay out.
 
 ## Reliability rules
@@ -330,6 +330,6 @@ Reminders need the WhatsApp token, which only the API holds, so at least one job
 
 The grouping window and the per-contact reply queue live in the API's memory. Railway runs one always-on container, which keeps them correct without Redis or a job table, and a graceful shutdown sends pending replies on every deploy. The cost: a crash loses replies still waiting (the messages themselves are stored), and the API cannot scale out until the dispatcher moves to a Postgres job queue. Railway was chosen over serverless hosts because the dispatcher and the job timer need a process that stays up.
 
-### 18. The demo runs locally only
+### 18. The public demo runs on Gemini's free tier
 
-A public demo lets any visitor spend the project's Claude budget. Rate limits cap the damage but don't remove it, so production turns the demo off: the API skips the `/demo` route and the web page returns 404 when `NODE_ENV` is `production`. Anyone who wants to try the bot runs it on their own machine with their own key. The demo code stays, as it is the simulator used in development.
+A public demo on Claude lets any visitor spend the project's Claude credits, and rate limits only cap the damage. So the demo has its own receptionist, built from the same use cases and adapters but with `geminiLanguageModel` (the Gemini REST API, no SDK) when `GEMINI_API_KEY` is set. WhatsApp customers keep the Claude receptionist. In production the API serves `/demo` only with Gemini configured, and the web shows it only with `NEXT_PUBLIC_DEMO_ENABLED=true`; otherwise both answer 404. Gemini messages are recorded with an AI cost of 0. The cost: the free tier has low per-minute limits, so a busy demo answers "no disponible" more often, and Google may use free-tier prompts to improve its products, which is acceptable for a fictional clinic.

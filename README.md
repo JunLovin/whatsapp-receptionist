@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** MVP complete. The demo runs on your own machine only: see [Try the demo](#try-the-demo). See the [roadmap](ROADMAP.md) for what comes next.
+> **Status:** MVP complete. The public demo runs on Gemini's free tier so it costs no Claude credits; you can also run it locally: see [Try the demo](#try-the-demo). See the [roadmap](ROADMAP.md) for what comes next.
 
 ## What it does
 
@@ -76,7 +76,7 @@ The agent calls the Claude API. To run it against the real model, set `ANTHROPIC
 2. `pnpm dev`.
 3. Open http://localhost:3000/demo and write to the clinic: ask for prices or opening hours, book an appointment, move or cancel it, or ask for a person.
 
-The demo is off in production (`NODE_ENV=production`): the API has no `/demo` route and the web page returns 404, so nobody can spend the Claude budget for free. Locally it is rate limited per IP (10 messages a minute, 60 a day) and capped at `DEMO_DAILY_MESSAGE_LIMIT` customer messages a day overall.
+Set `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`, default `gemini-flash-latest`) to run the demo on Gemini instead of Claude. Only the demo uses it; WhatsApp customers always talk to Claude. In production the demo is on only when `GEMINI_API_KEY` is set on the API and `NEXT_PUBLIC_DEMO_ENABLED=true` on the web, so it never spends Claude credits. It is rate limited per IP (10 messages a minute, 60 a day) and capped at `DEMO_DAILY_MESSAGE_LIMIT` customer messages a day overall.
 
 ### Open the panel
 

@@ -11,7 +11,7 @@ insert into public.services (id, tenant_id, name, duration_minutes, price_cents)
 values ('cccccccc-2222-4000-8000-000000000000', 'cccccccc-0000-4000-8000-000000000000', 'Corte', 30, 1000);
 
 insert into public.availability_rules (tenant_id, weekday, start_time, end_time)
-select 'cccccccc-0000-4000-8000-000000000000', weekday, '00:00', '23:59'
+select 'cccccccc-0000-4000-8000-000000000000', weekday, '00:00', '24:00'
 from generate_series(0, 6) as weekday;
 
 select ok(

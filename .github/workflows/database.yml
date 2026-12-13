@@ -3,6 +3,9 @@ name: Database
 on:
   push:
     branches: [main]
+    paths:
+      - supabase/**
+      - .github/workflows/database.yml
   workflow_dispatch:
 
 concurrency:

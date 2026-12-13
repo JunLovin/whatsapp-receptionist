@@ -5,7 +5,7 @@
 
 An AI receptionist on WhatsApp for small appointment-based businesses: dental clinics, medical practices, barbershops, beauty salons. It answers customers 24/7, books real appointments and hands the conversation to a person when it should.
 
-> **Status:** MVP complete. The public demo runs on Gemini's free tier so it costs no Claude credits; you can also run it locally: see [Try the demo](#try-the-demo). See the [roadmap](ROADMAP.md) for what comes next.
+> **Status:** MVP complete. The demo runs on Gemini's free tier, so trying it costs no Claude credits: see [Try the demo](#try-the-demo). See the [roadmap](ROADMAP.md) for what comes next.
 
 ## What it does
 
